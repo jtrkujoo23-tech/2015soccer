@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.europatactica2015.game",
+        "sha256_cert_fingerprints": ["DE:1D:01:33:CE:3C:13:E1:9A:28:22:34:12:00:E4:7B:17:A4:9D:AE:D0:F7:FB:E8:89:B7:CB:04:36:53:85:D4"]
+      }
+    }]

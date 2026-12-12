@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#060C18" />
+      <stop offset="100%" stop-color="#0A192F" />
+    </linearGradient>
+    <linearGradient id="shield" x1="96" y1="64" x2="416" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+    <linearGradient id="gold" x1="120" y1="80" x2="392" y2="432" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#B45309" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <path
+    d="M256 68L404 122V248C404 348 340 416 256 448C172 416 108 348 108 248V122L256 68Z"
+    fill="url(#shield)"
+    stroke="url(#gold)"
+    stroke-width="14"
+  />
+  <path
+    d="M256 96L376 140V244C376 326 324 384 256 412C188 384 136 326 136 244V140L256 96Z"
+    fill="#081224"
+    opacity="0.88"
+  />
+  <!-- Tactical pitch lines inside crest -->
+  <rect x="176" y="160" width="160" height="172" rx="12" stroke="#10B981" stroke-width="6" stroke-opacity="0.55" />
+  <line x1="176" y1="246" x2="336" y2="246" stroke="#10B981" stroke-width="6" stroke-opacity="0.55" />
+  <circle cx="256" cy="246" r="28" stroke="#10B981" stroke-width="6" stroke-opacity="0.55" />
+  <!-- Championship Star -->
+  <polygon
+    points="256,112 267,135 292,138 274,155 279,180 256,168 233,180 238,155 220,138 245,135"
+    fill="url(#gold)"
+  />
+  <!-- Bold ET15 Monogram -->
+  <text
+    x="256"
+    y="386"
+    text-anchor="middle"
+    fill="#FFFFFF"
+    font-family="sans-serif"
+    font-weight="900"
+    font-size="44"
+    letter-spacing="3"
+  >
+    ET 15
+  </text>
+</svg>

@@ -1,0 +1,6 @@
+{
+  "name": "Europa Tactica 2015 — 2D Football Manager",
+  "description": "Game manajer sepak bola 2D era 2014/15 dengan simulasi taktik mendalam, atribut kemampuan pemain lengkap, 3 Liga Top Eropa, dan Liga Champions yang saling terhubung.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

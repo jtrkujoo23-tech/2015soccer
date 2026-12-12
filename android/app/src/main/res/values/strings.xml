@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Europa Tactica 2015</string>
+    <string name="title_activity_main">Europa Tactica 2015</string>
+    <string name="package_name">com.europatactica2015.game</string>
+    <string name="custom_url_scheme">com.europatactica2015.game</string>
+</resources>

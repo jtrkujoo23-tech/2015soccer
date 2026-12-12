@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "QuickMatchRoom": {
+      "title": "QuickMatchRoom",
+      "description": "Shared cloud multiplayer tournament room state synchronized across devices and origins via Firestore",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Unique uppercase room code identifier"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the room creator/host"
+        },
+        "hostClientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Client session identifier of the current host"
+        },
+        "tournamentSize": {
+          "type": "number",
+          "enum": [8, 16, 32, 48],
+          "description": "Number of clubs in the tournament (8, 16, 32, or 48)"
+        },
+        "maxHumans": {
+          "type": "number",
+          "enum": [4],
+          "description": "Maximum number of human managers per room"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "LOBBY",
+            "GROUP",
+            "R16_LEG1",
+            "R16_LEG2",
+            "QF_LEG1",
+            "QF_LEG2",
+            "SF_LEG1",
+            "SF_LEG2",
+            "FINAL_LEG1",
+            "FINAL_LEG2",
+            "FINISHED"
+          ],
+          "description": "Current tournament phase"
+        },
+        "currentRoundNumber": {
+          "type": "number",
+          "description": "Active round number within the tournament"
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "Firebase Auth UIDs of joined human managers (1 to 4)"
+        },
+        "participants": {
+          "type": "array",
+          "description": "Human participant descriptors (1 to 4)"
+        },
+        "npcClubIds": {
+          "type": "array",
+          "description": "Club IDs assigned to AI NPC opponents"
+        },
+        "clubsState": {
+          "type": "array",
+          "description": "Compact tactical and player state overrides for active tournament clubs"
+        },
+        "groups": {
+          "type": "object",
+          "description": "Group assignments keyed by group letter"
+        },
+        "fixtures": {
+          "type": "array",
+          "description": "Group and knockout match fixtures"
+        },
+        "ties": {
+          "type": "array",
+          "description": "Two-legged knockout ties"
+        },
+        "championClubId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Winning club ID once phase is FINISHED"
+        },
+        "championManagerName": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Winning manager display name once phase is FINISHED"
+        },
+        "championIsHuman": {
+          "type": "boolean",
+          "description": "Whether the winning club is controlled by a human manager"
+        },
+        "championSummary": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Summary of final aggregate/penalties result"
+        },
+        "feedLog": {
+          "type": "array",
+          "description": "Bounded room activity and chat feed (max 30 items)"
+        },
+        "version": {
+          "type": "number",
+          "description": "Monotonic room state version"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp"
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostClientId",
+        "tournamentSize",
+        "maxHumans",
+        "phase",
+        "currentRoundNumber",
+        "participantUids",
+        "participants",
+        "npcClubIds",
+        "clubsState",
+        "groups",
+        "fixtures",
+        "ties",
+        "feedLog",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/quickMatchRooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/QuickMatchRoom"
+      },
+      "description": "Quick Match multiplayer rooms accessible by exact 6-character room code"
+    }
+  }
+}

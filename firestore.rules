@@ -1,0 +1,356 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 10 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPhase(phase) {
+      return phase is string && phase in [
+        'LOBBY',
+        'GROUP',
+        'R16_LEG1',
+        'R16_LEG2',
+        'QF_LEG1',
+        'QF_LEG2',
+        'SF_LEG1',
+        'SF_LEG2',
+        'FINAL_LEG1',
+        'FINAL_LEG2',
+        'FINISHED'
+      ];
+    }
+
+    function isValidQuickMatchRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'hostUid',
+          'hostClientId',
+          'tournamentSize',
+          'maxHumans',
+          'phase',
+          'currentRoundNumber',
+          'participantUids',
+          'participants',
+          'npcClubIds',
+          'clubsState',
+          'groups',
+          'fixtures',
+          'ties',
+          'feedLog',
+          'version',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode',
+          'hostUid',
+          'hostClientId',
+          'tournamentSize',
+          'maxHumans',
+          'phase',
+          'currentRoundNumber',
+          'participantUids',
+          'participants',
+          'npcClubIds',
+          'clubsState',
+          'groups',
+          'fixtures',
+          'ties',
+          'championClubId',
+          'championManagerName',
+          'championIsHuman',
+          'championSummary',
+          'feedLog',
+          'version',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidRoomCode(data.roomCode)
+        && data.roomCode == roomCode
+        && isValidId(data.hostUid)
+        && isValidId(data.hostClientId)
+        && data.tournamentSize is int && (data.tournamentSize == 8 || data.tournamentSize == 16 || data.tournamentSize == 32 || data.tournamentSize == 48)
+        && data.maxHumans is int && data.maxHumans == 4
+        && isValidPhase(data.phase)
+        && data.currentRoundNumber is int && data.currentRoundNumber >= 0 && data.currentRoundNumber <= 24
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 4
+        && data.participantUids[0] is string && data.participantUids[0].size() <= 128
+        && data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 4
+        && data.participants[0] is map
+        && data.participantUids.size() == data.participants.size()
+        && data.npcClubIds is list && data.npcClubIds.size() <= 48
+        && (data.npcClubIds.size() == 0 || (data.npcClubIds[0] is string && data.npcClubIds[0].size() <= 64))
+        && data.clubsState is list && data.clubsState.size() <= 48
+        && (data.clubsState.size() == 0 || data.clubsState[0] is map)
+        && data.groups is map
+        && data.fixtures is list && data.fixtures.size() <= 120
+        && (data.fixtures.size() == 0 || data.fixtures[0] is map)
+        && data.ties is list && data.ties.size() <= 20
+        && (data.ties.size() == 0 || data.ties[0] is map)
+        && data.feedLog is list && data.feedLog.size() <= 30
+        && (data.feedLog.size() == 0 || data.feedLog[0] is map)
+        && data.version is int && data.version >= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('championClubId' in data) || (data.championClubId is string && data.championClubId.size() <= 64))
+        && (!('championManagerName' in data) || (data.championManagerName is string && data.championManagerName.size() <= 64))
+        && (!('championIsHuman' in data) || data.championIsHuman is bool)
+        && (!('championSummary' in data) || (data.championSummary is string && data.championSummary.size() <= 240));
+    }
+
+    function isImmutableBase(roomCode) {
+      return incoming().roomCode == existing().roomCode
+        && incoming().roomCode == roomCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().version >= existing().version;
+    }
+
+    function isHostUnchanged() {
+      return incoming().hostUid == existing().hostUid;
+    }
+
+    function isJoinAction() {
+      return isHostUnchanged()
+        && existing().phase == 'LOBBY'
+        && existing().participantUids.size() < 4
+        && !(request.auth.uid in existing().participantUids)
+        && request.auth.uid in incoming().participantUids
+        && incoming().participantUids.size() == existing().participantUids.size() + 1
+        && incoming().participantUids.hasAll(existing().participantUids)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'participants',
+          'participantUids',
+          'feedLog',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    function isLeaveInLobbyAction() {
+      return isHostUnchanged()
+        && existing().phase == 'LOBBY'
+        && request.auth.uid in existing().participantUids
+        && request.auth.uid != existing().hostUid
+        && !(request.auth.uid in incoming().participantUids)
+        && existing().participantUids.hasAll(incoming().participantUids)
+        && incoming().participantUids.size() == existing().participantUids.size() - 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'participants',
+          'participantUids',
+          'feedLog',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    function isHostLeaveInLobbyAction() {
+      return existing().phase == 'LOBBY'
+        && existing().hostUid == request.auth.uid
+        && existing().participantUids.size() > 1
+        && !(request.auth.uid in incoming().participantUids)
+        && existing().participantUids.hasAll(incoming().participantUids)
+        && incoming().participantUids.size() == existing().participantUids.size() - 1
+        && incoming().hostUid in incoming().participantUids
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hostUid',
+          'hostClientId',
+          'participants',
+          'participantUids',
+          'feedLog',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    function isHostManageAction() {
+      return isHostUnchanged()
+        && existing().hostUid == request.auth.uid
+        && existing().phase != 'FINISHED'
+        && incoming().participantUids == existing().participantUids
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hostClientId',
+          'tournamentSize',
+          'phase',
+          'currentRoundNumber',
+          'participants',
+          'npcClubIds',
+          'clubsState',
+          'groups',
+          'fixtures',
+          'ties',
+          'championClubId',
+          'championManagerName',
+          'championIsHuman',
+          'championSummary',
+          'feedLog',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    function isHostResetAction() {
+      return isHostUnchanged()
+        && existing().hostUid == request.auth.uid
+        && existing().phase == 'FINISHED'
+        && incoming().phase == 'LOBBY'
+        && incoming().currentRoundNumber == 0
+        && incoming().fixtures.size() == 0
+        && incoming().ties.size() == 0
+        && incoming().clubsState.size() == 0
+        && incoming().npcClubIds.size() == 0
+        && incoming().participantUids == existing().participantUids
+        && !('championClubId' in incoming())
+        && !('championManagerName' in incoming())
+        && !('championIsHuman' in incoming())
+        && !('championSummary' in incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'phase',
+          'currentRoundNumber',
+          'participants',
+          'npcClubIds',
+          'clubsState',
+          'groups',
+          'fixtures',
+          'ties',
+          'championClubId',
+          'championManagerName',
+          'championIsHuman',
+          'championSummary',
+          'feedLog',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    function isParticipantLobbyAction() {
+      return isHostUnchanged()
+        && request.auth.uid in existing().participantUids
+        && existing().phase == 'LOBBY'
+        && incoming().participantUids == existing().participantUids
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'participants',
+          'clubsState',
+          'feedLog',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    function isParticipantMatchAction() {
+      return isHostUnchanged()
+        && request.auth.uid in existing().participantUids
+        && existing().phase != 'LOBBY'
+        && existing().phase != 'FINISHED'
+        && incoming().participantUids == existing().participantUids
+        && incoming().tournamentSize == existing().tournamentSize
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'phase',
+          'currentRoundNumber',
+          'participants',
+          'clubsState',
+          'fixtures',
+          'ties',
+          'championClubId',
+          'championManagerName',
+          'championIsHuman',
+          'championSummary',
+          'feedLog',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    function isParticipantFinishedAction() {
+      return isHostUnchanged()
+        && request.auth.uid in existing().participantUids
+        && existing().phase == 'FINISHED'
+        && incoming().phase == 'FINISHED'
+        && incoming().participantUids == existing().participantUids
+        && incoming().tournamentSize == existing().tournamentSize
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'participants',
+            'feedLog',
+            'version',
+            'updatedAt'
+          ])
+          || (
+            existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostClientId',
+              'participants',
+              'feedLog',
+              'version',
+              'updatedAt'
+            ])
+          )
+        );
+    }
+
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    match /quickMatchRooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidQuickMatchRoom(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().phase == 'LOBBY'
+        && incoming().currentRoundNumber == 0
+        && incoming().version == 1
+        && incoming().participantUids.size() == 1
+        && incoming().participantUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidQuickMatchRoom(incoming(), roomCode)
+        && isImmutableBase(roomCode)
+        && (
+          isJoinAction()
+          || isLeaveInLobbyAction()
+          || isHostLeaveInLobbyAction()
+          || isHostManageAction()
+          || isHostResetAction()
+          || isParticipantLobbyAction()
+          || isParticipantMatchAction()
+          || isParticipantFinishedAction()
+        );
+
+      allow delete: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid
+        && existing().phase == 'LOBBY'
+        && existing().participantUids.size() <= 1;
+    }
+  }
+}
