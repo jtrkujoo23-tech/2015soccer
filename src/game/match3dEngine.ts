@@ -2080,32 +2080,32 @@ export const FM_HIGHLIGHT_DIRECTOR_MODES: {
   description: string;
 }[] = [
   {
-    id: 'AUTO_KEY_3D',
-    shortLabel: '🎬 Key 3D (FM)',
-    fullLabel: '🎬 Key Highlights 3D (Ala FM)',
+    id: 'FULL_2D',
+    shortLabel: '📋 Full 2D',
+    fullLabel: '📋 Full Match 2D Taktis (Default)',
     description:
-      '2D Taktis cepat saat bola di tengah, otomatis pindah ke 3D Stadion (1x) saat peluang emas, tembakan, penalti, VAR & gol',
+      'Tampilan 2D Taktis Klasik penuh sepanjang pertandingan — paling ringan, cepat & hemat baterai',
+  },
+  {
+    id: 'AUTO_KEY_3D',
+    shortLabel: '🎬 Key 3D',
+    fullLabel: '🎬 Key Highlights 3D (Opsional)',
+    description:
+      '2D Taktis saat bola di tengah, otomatis pindah ke 3D Stadion saat peluang emas, tembakan, penalti, VAR & gol',
   },
   {
     id: 'AUTO_EXTENDED_3D',
     shortLabel: '📽️ Extended 3D',
-    fullLabel: '📽️ Extended Highlights 3D',
+    fullLabel: '📽️ Extended Highlights 3D (Opsional)',
     description:
       '2D Taktis saat biasa, otomatis pindah ke 3D Stadion lebih awal sejak build-up sepertiga akhir & seluruh bola mati',
   },
   {
     id: 'FULL_3D',
     shortLabel: '🏟️ Full 3D',
-    fullLabel: '🏟️ Full Match 3D Stadion',
+    fullLabel: '🏟️ Full Match 3D Stadion (Opsional)',
     description:
       'Tampilan 3D Stadion penuh sepanjang pertandingan tanpa kembali ke 2D',
-  },
-  {
-    id: 'FULL_2D',
-    shortLabel: '📋 Full 2D',
-    fullLabel: '📋 Full Match 2D Taktis',
-    description:
-      'Tampilan 2D Taktis Klasik penuh sepanjang pertandingan tanpa pindah ke 3D',
   },
 ];
 
@@ -2490,6 +2490,8 @@ export function resolveEffective3DPixelRatio(
 }
 
 export interface Match3DUserPreferences {
+  displayModeVersion?: number;
+  enableOptional3D?: boolean;
   fmDirectorMode: FMHighlightDirectorMode;
   preferred3DCamera: Exclude<Camera3DPreset, '2D_CLASSIC'>;
   stadiumArch: Stadium3DArchitectureId;
@@ -2504,7 +2506,9 @@ export interface Match3DUserPreferences {
 export const MATCH_3D_PREFS_STORAGE_KEY = 'europa_tactica_2015_match3d_prefs_v1';
 
 export const DEFAULT_MATCH_3D_PREFS: Match3DUserPreferences = {
-  fmDirectorMode: 'AUTO_KEY_3D',
+  displayModeVersion: 2,
+  enableOptional3D: false,
+  fmDirectorMode: 'FULL_2D',
   preferred3DCamera: '3D_BROADCAST',
   stadiumArch: 'ROYAL_CATHEDRAL',
   turfPattern: 'CLASSIC_STRIPES',
@@ -2519,6 +2523,7 @@ export function loadMatch3DPreferences(
   override?: Partial<Match3DUserPreferences>
 ): Match3DUserPreferences {
   let stored: Partial<Match3DUserPreferences> = {};
+  let hasStoredRaw = false;
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       const raw = window.localStorage.getItem(MATCH_3D_PREFS_STORAGE_KEY);
@@ -2526,23 +2531,87 @@ export function loadMatch3DPreferences(
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           stored = parsed;
+          hasStoredRaw = true;
         }
       }
     } catch {
       // ignore storage errors
     }
   }
-  return {
+  const isLegacyVersion = (stored.displayModeVersion ?? 1) < 2;
+  const merged: Match3DUserPreferences = {
     ...DEFAULT_MATCH_3D_PREFS,
     ...stored,
     ...(override || {}),
   };
+  if (
+    isLegacyVersion &&
+    override?.enableOptional3D !== true &&
+    !override?.fmDirectorMode
+  ) {
+    merged.enableOptional3D = false;
+    merged.fmDirectorMode = 'FULL_2D';
+  }
+  if (
+    stored.enableOptional3D !== true &&
+    override?.enableOptional3D !== true &&
+    !override?.fmDirectorMode
+  ) {
+    merged.enableOptional3D = false;
+    merged.fmDirectorMode = 'FULL_2D';
+  }
+  merged.displayModeVersion = 2;
+
+  if (
+    isLegacyVersion &&
+    hasStoredRaw &&
+    typeof window !== 'undefined' &&
+    window.localStorage
+  ) {
+    try {
+      window.localStorage.setItem(
+        MATCH_3D_PREFS_STORAGE_KEY,
+        JSON.stringify({
+          ...DEFAULT_MATCH_3D_PREFS,
+          ...stored,
+          displayModeVersion: 2,
+          enableOptional3D: false,
+          fmDirectorMode: 'FULL_2D',
+        })
+      );
+    } catch {
+      // ignore quota/private-mode errors
+    }
+  }
+  return merged;
 }
 
 export function saveMatch3DPreferences(
   patch: Partial<Match3DUserPreferences>
 ): Match3DUserPreferences {
-  const next = loadMatch3DPreferences(patch);
+  const normalizedPatch: Partial<Match3DUserPreferences> = {
+    ...patch,
+    displayModeVersion: 2,
+  };
+  if (
+    normalizedPatch.fmDirectorMode === 'AUTO_KEY_3D' ||
+    normalizedPatch.fmDirectorMode === 'AUTO_EXTENDED_3D' ||
+    normalizedPatch.fmDirectorMode === 'FULL_3D'
+  ) {
+    if (normalizedPatch.enableOptional3D === undefined) {
+      normalizedPatch.enableOptional3D = true;
+    }
+  } else if (normalizedPatch.fmDirectorMode === 'FULL_2D') {
+    if (normalizedPatch.enableOptional3D === undefined) {
+      normalizedPatch.enableOptional3D = false;
+    }
+  } else if (normalizedPatch.enableOptional3D === false) {
+    normalizedPatch.fmDirectorMode = 'FULL_2D';
+  }
+  const next: Match3DUserPreferences = {
+    ...loadMatch3DPreferences(normalizedPatch),
+    displayModeVersion: 2,
+  };
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.setItem(

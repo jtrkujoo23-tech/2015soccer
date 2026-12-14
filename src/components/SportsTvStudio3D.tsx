@@ -727,16 +727,20 @@ export function SportsTvStudio3D({
   const [episode, setEpisode] = useState<TvBroadcastEpisode>(() =>
     buildDeterministicBroadcastEpisode(dossier, 'WEEK_REVIEW')
   );
+  const studio3DEnabled = Boolean(settings.enableOptional3D);
+  const studio2DBoardCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [segmentIdx, setSegmentIdx] = useState<number>(0);
   const [lineIdx, setLineIdx] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [isLoadingScript, setIsLoadingScript] = useState<boolean>(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<string>(
-    'Siaran Studio 3D Aktif'
+  const [statusMessage, setStatusMessage] = useState<string>(() =>
+    settings.enableOptional3D ? 'Siaran Studio 3D Aktif' : 'Siaran Studio 2D Aktif'
   );
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('AUTO');
-  const [activeCamBadge, setActiveCamBadge] = useState<string>('CAM 1 · STUDIO');
+  const [activeCamBadge, setActiveCamBadge] = useState<string>(() =>
+    settings.enableOptional3D ? 'CAM 1 · STUDIO' : 'STUDIO 2D · LIVE'
+  );
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth < 640
   );
@@ -879,6 +883,19 @@ export function SportsTvStudio3D({
     }
   }, [ensureStudioAudioNodes]);
 
+  // Redraw 2D Studio Broadcast Board when in Default 2D mode
+  useEffect(() => {
+    if (studio3DEnabled) return;
+    const bCanvas = studio2DBoardCanvasRef.current;
+    if (!bCanvas || !activeSegment) return;
+    drawStudioMonitorCanvas(
+      bCanvas,
+      dossier,
+      activeSegment.boardMode,
+      activeSegment.title
+    );
+  }, [studio3DEnabled, dossier, activeSegment]);
+
   // Redraw Studio Monitor whenever dossier, boardMode, or segment changes
   useEffect(() => {
     const mCanvas = monitorCanvasRef.current;
@@ -893,8 +910,9 @@ export function SportsTvStudio3D({
     mTex.needsUpdate = true;
   }, [dossier, activeSegment]);
 
-  // Mount Three.js Studio Scene ONCE
+  // Mount Three.js Studio Scene ONLY when optional 3D is enabled in Settings
   useEffect(() => {
+    if (!studio3DEnabled) return;
     const container = canvasMountRef.current;
     if (!container) return;
 
@@ -1911,7 +1929,7 @@ export function SportsTvStudio3D({
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [studio3DEnabled]);
 
   // Cleanup audio on unmount
   const stopCurrentPlayback = useCallback(() => {
@@ -2629,12 +2647,81 @@ export function SportsTvStudio3D({
       onPointerDown={unlockAudioContext}
       className="relative w-full h-full overflow-hidden bg-[#040914] select-none"
     >
-      {/* Dedicated Empty WebGL Mount Container */}
-      <div
-        ref={canvasMountRef}
-        data-testid="tv-studio-3d-canvas-mount"
-        className="absolute inset-0 w-full h-full"
-      />
+      {studio3DEnabled ? (
+        <div
+          ref={canvasMountRef}
+          data-testid="tv-studio-3d-canvas-mount"
+          className="absolute inset-0 w-full h-full"
+        />
+      ) : (
+        <div
+          data-testid="tv-studio-2d-stage"
+          className="absolute inset-0 w-full h-full bg-gradient-to-b from-[#081326] via-[#050C1B] to-[#030711] flex flex-col items-center justify-center px-3 sm:px-6 pt-14 pb-36 sm:pb-44"
+        >
+          <div className="w-full max-w-4xl flex flex-col gap-3 items-center">
+            {/* Crisp 2D Tactical Broadcast Monitor */}
+            <div className="w-full max-w-3xl rounded-xl border border-sky-400/30 bg-[#040A16] shadow-2xl overflow-hidden">
+              <canvas
+                ref={studio2DBoardCanvasRef}
+                width={1024}
+                height={512}
+                data-testid="tv-studio-2d-board-canvas"
+                className="w-full aspect-[2/1] block"
+              />
+            </div>
+
+            {/* 2D Presenter Desk Strip */}
+            <div className="w-full max-w-3xl grid grid-cols-3 gap-2">
+              {(['HOST', 'PUNDIT_TAKTIK', 'PUNDIT_PRAGMATIS'] as const).map(
+                (spId) => {
+                  const prof = TV_SPEAKER_PROFILES[spId];
+                  const isTalking = activeSpeaker === spId;
+                  const ringCls =
+                    spId === 'HOST'
+                      ? isTalking
+                        ? 'border-emerald-400 bg-emerald-500/15 shadow-lg shadow-emerald-500/10'
+                        : 'border-white/10 bg-[#071124]/80 opacity-75'
+                      : spId === 'PUNDIT_TAKTIK'
+                      ? isTalking
+                        ? 'border-sky-400 bg-sky-500/15 shadow-lg shadow-sky-500/10'
+                        : 'border-white/10 bg-[#071124]/80 opacity-75'
+                      : isTalking
+                      ? 'border-amber-400 bg-amber-500/15 shadow-lg shadow-amber-500/10'
+                      : 'border-white/10 bg-[#071124]/80 opacity-75';
+                  const badgeCls =
+                    spId === 'HOST'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : spId === 'PUNDIT_TAKTIK'
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'bg-amber-400 text-slate-950';
+                  return (
+                    <div
+                      key={spId}
+                      className={`rounded-xl border px-2.5 py-2 transition-all ${ringCls}`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] sm:text-xs font-display font-black text-white truncate">
+                          {prof.name}
+                        </span>
+                        {isTalking && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${badgeCls}`}
+                          >
+                            ON AIR
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                        {prof.roleTitle}
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Real TV Broadcast Screen Safe Vignette */}
       <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_84px_rgba(0,0,0,0.72)] border border-white/[0.08]" />
@@ -3002,46 +3089,48 @@ export function SportsTvStudio3D({
               </div>
             </div>
 
-            {/* Row 2: Camera Presets + Interactive Manager Q&A */}
+            {/* Row 2: Camera Presets (Optional 3D Only) + Interactive Manager Q&A */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/[0.08]">
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[11px] font-mono text-slate-400 mr-1">
-                  Kamera:
-                </span>
-                {(
-                  [
-                    ['AUTO', 'Auto AI'],
-                    ['WIDE', 'Studio'],
+              {studio3DEnabled && (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-mono text-slate-400 mr-1">
+                    Kamera:
+                  </span>
+                  {(
                     [
-                      activeSegment?.primaryPundit === 'PUNDIT_PRAGMATIS'
-                        ? 'TWO_SHOT_PRAGMATIS'
-                        : 'TWO_SHOT_TAKTIK',
-                      'Duo Debat',
-                    ],
-                    ['HOST', 'Bung Hadi'],
-                    ['PUNDIT_TAKTIK', 'Coach Raka'],
-                    ['PUNDIT_PRAGMATIS', 'Bang Marco'],
-                    ['MONITOR', 'Layar'],
-                  ] as const
-                ).map(([camId, label]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    data-testid={`tv-cam-${label === 'Duo Debat' ? 'TWO_SHOT' : camId}`}
-                    onClick={() => setCameraPreset(camId)}
-                    className={`px-2 py-1 rounded-sm text-[11px] font-medium cursor-pointer whitespace-nowrap ${
-                      cameraPreset === camId ||
-                      (label === 'Duo Debat' &&
-                        (cameraPreset === 'TWO_SHOT_TAKTIK' ||
-                          cameraPreset === 'TWO_SHOT_PRAGMATIS'))
-                        ? 'bg-sky-500/25 border border-sky-400/50 text-sky-200'
-                        : 'bg-white/[0.04] text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+                      ['AUTO', 'Auto AI'],
+                      ['WIDE', 'Studio'],
+                      [
+                        activeSegment?.primaryPundit === 'PUNDIT_PRAGMATIS'
+                          ? 'TWO_SHOT_PRAGMATIS'
+                          : 'TWO_SHOT_TAKTIK',
+                        'Duo Debat',
+                      ],
+                      ['HOST', 'Bung Hadi'],
+                      ['PUNDIT_TAKTIK', 'Coach Raka'],
+                      ['PUNDIT_PRAGMATIS', 'Bang Marco'],
+                      ['MONITOR', 'Layar'],
+                    ] as const
+                  ).map(([camId, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      data-testid={`tv-cam-${label === 'Duo Debat' ? 'TWO_SHOT' : camId}`}
+                      onClick={() => setCameraPreset(camId)}
+                      className={`px-2 py-1 rounded-sm text-[11px] font-medium cursor-pointer whitespace-nowrap ${
+                        cameraPreset === camId ||
+                        (label === 'Duo Debat' &&
+                          (cameraPreset === 'TWO_SHOT_TAKTIK' ||
+                            cameraPreset === 'TWO_SHOT_PRAGMATIS'))
+                          ? 'bg-sky-500/25 border border-sky-400/50 text-sky-200'
+                          : 'bg-white/[0.04] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Interactive Manager Q&A Input */}
               <form

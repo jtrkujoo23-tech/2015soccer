@@ -482,190 +482,339 @@ export function SettingsView({
             </div>
           </div>
 
-          {/* 2B. 3D Stadium & FM Highlight Director Permanent Preferences */}
+          {/* 2B. Display Mode: 2D Default & Optional 3D Stadium */}
           <div
             data-testid="settings-3d-stadium-card"
             className="md:col-span-2 bg-[#0A1324] border border-sky-500/25 rounded-2xl p-5 shadow-xl space-y-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display text-lg font-bold text-white">
-                  🎥 Stadion 3D &amp; Sutradara Highlight FM (Simpan Permanen)
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Preferensi ini otomatis tersimpan dan berlaku permanen di Career Mode, Timnas, Quick Match Multiplayer, &amp; Match Replay
-                </p>
-              </div>
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-mono text-[10px] font-bold">
-                ZERO-LAG 3D KEEP-ALIVE AKTIF
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              {/* FM Highlight Mode */}
-              <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2">
-                <div className="font-semibold text-white">
-                  Mode Sutradara Highlight 2D ↔ 3D (Ala FM)
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {FM_HIGHLIGHT_DIRECTOR_MODES.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      data-testid={`settings-fm-mode-${m.id}`}
-                      title={m.description}
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        onUpdateSettings({ fmDirectorMode: m.id });
-                        notify(`Mode Highlight disimpan: ${m.fullLabel}`);
-                      }}
-                      className={`px-2.5 py-2 rounded-xl text-left border transition-colors cursor-pointer ${
-                        (settings.fmDirectorMode || 'AUTO_KEY_3D') === m.id
-                          ? 'bg-amber-400 text-slate-950 border-amber-300 font-bold'
-                          : 'bg-[#0A1324] text-slate-300 border-white/[0.07] hover:text-white'
+            {(() => {
+              const activeDirectorMode = settings.fmDirectorMode || 'FULL_2D';
+              const is3DEnabled =
+                Boolean(settings.enableOptional3D) &&
+                activeDirectorMode !== 'FULL_2D';
+              const isTitle3D = Boolean(settings.enableTitle3DBackground);
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-white">
+                        📋 Mode Tampilan Pertandingan: 2D Default &amp; 3D (Opsional)
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Secara default pertandingan berjalan dalam mode 2D Taktis yang sangat ringan &amp; bebas lag. Mode 3D tersedia sebagai pilihan opsional kapan saja.
+                      </p>
+                    </div>
+                    <span
+                      data-testid="settings-active-render-badge"
+                      className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] font-bold ${
+                        is3DEnabled
+                          ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                          : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
                       }`}
                     >
-                      <div className="text-[11px] font-bold">{m.shortLabel}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
+                      {is3DEnabled ? '3D OPSIONAL AKTIF' : 'MODE 2D DEFAULT AKTIF'}
+                    </span>
+                  </div>
 
-              {/* Preferred 3D Camera Angle */}
-              <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2">
-                <div className="font-semibold text-white">
-                  Sudut Kamera 3D Favorit
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { id: '3D_BROADCAST', label: '🎥 TV Broadcast' },
-                      { id: '3D_DYNAMIC', label: '⚡ Sideline' },
-                      { id: '3D_BEHIND_GOAL', label: '🥅 Belakang Gawang' },
-                      { id: '3D_TACTICAL', label: '🚁 Helikopter' },
-                      { id: '3D_FREE_ORBIT', label: '🕹️ Bebas Orbit' },
-                    ] as const
-                  ).map((cam) => (
+                  {/* Primary 2D Default vs 3D Optional Master Selector */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <button
-                      key={cam.id}
                       type="button"
-                      data-testid={`settings-3d-cam-${cam.id}`}
+                      data-testid="settings-mode-2d-default"
                       onClick={() => {
                         soundEngine.playUiClick();
-                        onUpdateSettings({ preferred3DCamera: cam.id });
-                        notify(`Kamera 3D default disimpan: ${cam.label}`);
+                        onUpdateSettings({
+                          enableOptional3D: false,
+                          fmDirectorMode: 'FULL_2D',
+                        });
+                        notify('Mode Default 2D aktif (ringan & cepat tanpa beban 3D).');
                       }}
-                      className={`px-2 py-2 rounded-xl text-[10px] font-bold border transition-colors cursor-pointer ${
-                        (settings.preferred3DCamera || '3D_BROADCAST') === cam.id
-                          ? 'bg-emerald-500 text-slate-950 border-emerald-300'
-                          : 'bg-[#0A1324] text-slate-300 border-white/[0.07] hover:text-white'
+                      className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                        !is3DEnabled
+                          ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-lg'
+                          : 'bg-[#060C17] border-white/[0.08] text-slate-300 hover:border-white/25'
                       }`}
                     >
-                      {cam.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Stadium Architecture */}
-              <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2">
-                <div className="font-semibold text-white">
-                  Arsitektur Stadion 3D Default
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {STADIUM_3D_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      data-testid={`settings-stadium-arch-${preset.id}`}
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        onUpdateSettings({ stadiumArch3D: preset.id });
-                        notify(`Stadion 3D default disimpan: ${preset.name}`);
-                      }}
-                      className={`p-2 rounded-xl text-left border transition-colors cursor-pointer ${
-                        (settings.stadiumArch3D || 'ROYAL_CATHEDRAL') ===
-                        preset.id
-                          ? 'bg-sky-500/25 border-sky-400 text-white'
-                          : 'bg-[#0A1324] border-white/[0.07] text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <div className="text-[11px] font-bold">{preset.name}</div>
-                      <div className="text-[9px] text-slate-400 truncate">
-                        {preset.subtitle}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm">
+                          📋 Mode 2D Taktis (Default)
+                        </span>
+                        {!is3DEnabled && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-mono text-[10px] font-black">
+                            AKTIF
+                          </span>
+                        )}
                       </div>
+                      <p className="text-[11px] text-slate-300 mt-1">
+                        Paling ringan, hemat baterai, dan 60 FPS stabil di semua HP/Android. 3D tidak dimuat saat laga.
+                      </p>
                     </button>
-                  ))}
-                </div>
-              </div>
 
-              {/* Turf Pattern & Lighting */}
-              <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2.5">
-                <div>
-                  <div className="font-semibold text-white mb-1.5">
-                    Pola Rumput Stadion 3D
+                    <button
+                      type="button"
+                      data-testid="settings-mode-3d-optional"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onUpdateSettings({
+                          enableOptional3D: true,
+                          fmDirectorMode:
+                            activeDirectorMode !== 'FULL_2D'
+                              ? activeDirectorMode
+                              : 'AUTO_KEY_3D',
+                        });
+                        notify('Mode 3D Opsional diaktifkan.');
+                      }}
+                      className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                        is3DEnabled
+                          ? 'bg-sky-500/20 border-sky-400 text-white shadow-lg'
+                          : 'bg-[#060C17] border-white/[0.08] text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm">
+                          🎥 Stadion 3D (Opsional)
+                        </span>
+                        {is3DEnabled && (
+                          <span className="px-2 py-0.5 rounded bg-sky-400 text-slate-950 font-mono text-[10px] font-black">
+                            AKTIF
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-1">
+                        Aktifkan stadion &amp; pemain 3D saat highlight gol/tembakan atau sepanjang pertandingan.
+                      </p>
+                    </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: 'CLASSIC_STRIPES', label: 'Garis Klasik' },
-                        { id: 'CHECKERED_GRID', label: 'Kotak Catur' },
-                        { id: 'CONCENTRIC_CIRCLES', label: 'Lingkaran' },
-                      ] as const
-                    ).map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          onUpdateSettings({ turfPattern3D: t.id });
-                          notify(`Pola rumput 3D disimpan: ${t.label}`);
-                        }}
-                        className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                          (settings.turfPattern3D || 'CLASSIC_STRIPES') === t.id
-                            ? 'bg-emerald-500 text-slate-950 border-emerald-300'
-                            : 'bg-[#0A1324] text-slate-300 border-white/[0.07]'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+
+                  {/* Optional Title Screen 3D Background Toggle */}
+                  <div className="flex items-center justify-between gap-3 bg-[#060C17] border border-white/[0.07] rounded-xl px-3.5 py-2.5 text-xs">
+                    <div>
+                      <div className="font-semibold text-white">
+                        Latar Stadion 3D di Menu Utama (Opsional)
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Default nonaktif (latar 2D ringan) agar startup aplikasi lebih cepat
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="settings-toggle-title-3d"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        const next = !isTitle3D;
+                        onUpdateSettings({ enableTitle3DBackground: next });
+                        notify(
+                          next
+                            ? 'Latar 3D Menu Utama (opsional) diaktifkan.'
+                            : 'Latar Menu Utama kembali ke mode 2D ringan.'
+                        );
+                      }}
+                      className={`px-3 py-1.5 rounded-xl font-mono text-[11px] font-bold shrink-0 transition-colors cursor-pointer ${
+                        isTitle3D
+                          ? 'bg-sky-400 text-slate-950'
+                          : 'bg-white/[0.06] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {isTitle3D ? '3D AKTIF' : '2D RINGAN'}
+                    </button>
                   </div>
-                </div>
-                <div>
-                  <div className="font-semibold text-white mb-1.5">
-                    Pencahayaan Stadion 3D
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: 'NIGHT_FLOODLIGHTS', label: '🌙 Malam UCL' },
-                        { id: 'GOLDEN_DUSK', label: '🌅 Senja Emas' },
-                        { id: 'SUNNY_DAY', label: '☀️ Siang Cerah' },
-                      ] as const
-                    ).map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          onUpdateSettings({ lightingMode3D: l.id });
-                          notify(`Pencahayaan 3D disimpan: ${l.label}`);
-                        }}
-                        className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                          (settings.lightingMode3D || 'NIGHT_FLOODLIGHTS') ===
-                          l.id
-                            ? 'bg-amber-400 text-slate-950 border-amber-300'
-                            : 'bg-[#0A1324] text-slate-300 border-white/[0.07]'
-                        }`}
-                      >
-                        {l.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+
+                  {/* Optional 3D Customization Panel (Expanded cleanly when 3D Optional is ON) */}
+                  {is3DEnabled && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1 border-t border-white/[0.07]">
+                      {/* FM Highlight Mode */}
+                      <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2">
+                        <div className="font-semibold text-white">
+                          Mode Sutradara Highlight 2D ↔ 3D
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {FM_HIGHLIGHT_DIRECTOR_MODES.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              data-testid={`settings-fm-mode-${m.id}`}
+                              title={m.description}
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                onUpdateSettings({
+                                  enableOptional3D: m.id !== 'FULL_2D',
+                                  fmDirectorMode: m.id,
+                                });
+                                notify(`Mode Tampilan disimpan: ${m.fullLabel}`);
+                              }}
+                              className={`px-2.5 py-2 rounded-xl text-left border transition-colors cursor-pointer ${
+                                activeDirectorMode === m.id
+                                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-bold'
+                                  : 'bg-[#0A1324] text-slate-300 border-white/[0.07] hover:text-white'
+                              }`}
+                            >
+                              <div className="text-[11px] font-bold">
+                                {m.shortLabel}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Preferred 3D Camera Angle */}
+                      <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2">
+                        <div className="font-semibold text-white">
+                          Sudut Kamera 3D Favorit (Opsional)
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: '3D_BROADCAST', label: '🎥 TV Broadcast' },
+                              { id: '3D_DYNAMIC', label: '⚡ Sideline' },
+                              { id: '3D_BEHIND_GOAL', label: '🥅 Belakang Gawang' },
+                              { id: '3D_TACTICAL', label: '🚁 Helikopter' },
+                              { id: '3D_FREE_ORBIT', label: '🕹️ Bebas Orbit' },
+                            ] as const
+                          ).map((cam) => (
+                            <button
+                              key={cam.id}
+                              type="button"
+                              data-testid={`settings-3d-cam-${cam.id}`}
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                onUpdateSettings({
+                                  preferred3DCamera: cam.id,
+                                });
+                                notify(
+                                  `Kamera 3D default disimpan: ${cam.label}`
+                                );
+                              }}
+                              className={`px-2 py-2 rounded-xl text-[10px] font-bold border transition-colors cursor-pointer ${
+                                (settings.preferred3DCamera ||
+                                  '3D_BROADCAST') === cam.id
+                                  ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                                  : 'bg-[#0A1324] text-slate-300 border-white/[0.07] hover:text-white'
+                              }`}
+                            >
+                              {cam.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Stadium Architecture */}
+                      <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2">
+                        <div className="font-semibold text-white">
+                          Arsitektur Stadion 3D (Opsional)
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {STADIUM_3D_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              data-testid={`settings-stadium-arch-${preset.id}`}
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                onUpdateSettings({ stadiumArch3D: preset.id });
+                                notify(
+                                  `Stadion 3D default disimpan: ${preset.name}`
+                                );
+                              }}
+                              className={`p-2 rounded-xl text-left border transition-colors cursor-pointer ${
+                                (settings.stadiumArch3D ||
+                                  'ROYAL_CATHEDRAL') === preset.id
+                                  ? 'bg-sky-500/25 border-sky-400 text-white'
+                                  : 'bg-[#0A1324] border-white/[0.07] text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              <div className="text-[11px] font-bold">
+                                {preset.name}
+                              </div>
+                              <div className="text-[9px] text-slate-400 truncate">
+                                {preset.subtitle}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Turf Pattern & Lighting */}
+                      <div className="bg-[#060C17] border border-white/[0.07] rounded-xl p-3 space-y-2.5">
+                        <div>
+                          <div className="font-semibold text-white mb-1.5">
+                            Pola Rumput Stadion 3D
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                { id: 'CLASSIC_STRIPES', label: 'Garis Klasik' },
+                                { id: 'CHECKERED_GRID', label: 'Kotak Catur' },
+                                {
+                                  id: 'CONCENTRIC_CIRCLES',
+                                  label: 'Lingkaran',
+                                },
+                              ] as const
+                            ).map((t) => (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => {
+                                  soundEngine.playUiClick();
+                                  onUpdateSettings({ turfPattern3D: t.id });
+                                  notify(
+                                    `Pola rumput 3D disimpan: ${t.label}`
+                                  );
+                                }}
+                                className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                  (settings.turfPattern3D ||
+                                    'CLASSIC_STRIPES') === t.id
+                                    ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                                    : 'bg-[#0A1324] text-slate-300 border-white/[0.07]'
+                                }`}
+                              >
+                                {t.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="font-semibold text-white mb-1.5">
+                            Pencahayaan Stadion 3D
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                {
+                                  id: 'NIGHT_FLOODLIGHTS',
+                                  label: '🌙 Malam UCL',
+                                },
+                                { id: 'GOLDEN_DUSK', label: '🌅 Senja Emas' },
+                                { id: 'SUNNY_DAY', label: '☀️ Siang Cerah' },
+                              ] as const
+                            ).map((l) => (
+                              <button
+                                key={l.id}
+                                type="button"
+                                onClick={() => {
+                                  soundEngine.playUiClick();
+                                  onUpdateSettings({ lightingMode3D: l.id });
+                                  notify(
+                                    `Pencahayaan 3D disimpan: ${l.label}`
+                                  );
+                                }}
+                                className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                  (settings.lightingMode3D ||
+                                    'NIGHT_FLOODLIGHTS') === l.id
+                                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                    : 'bg-[#0A1324] text-slate-300 border-white/[0.07]'
+                                }`}
+                              >
+                                {l.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {/* 3. Career Management & Difficulty */}

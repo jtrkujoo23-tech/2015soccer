@@ -50,6 +50,7 @@ interface CreateCustomPlayerViewProps {
   ) => void;
   onDeleteCustomPlayer: (playerId: string) => void;
   isStandalone?: boolean;
+  enableOptional3D?: boolean;
   onBackToTitle?: () => void;
   onGoToSquad?: () => void;
 }
@@ -105,6 +106,7 @@ export function CreateCustomPlayerView({
   onSaveCustomPlayer,
   onDeleteCustomPlayer,
   isStandalone = false,
+  enableOptional3D = false,
   onBackToTitle,
   onGoToSquad,
 }: CreateCustomPlayerViewProps) {
@@ -126,6 +128,7 @@ export function CreateCustomPlayerView({
   const [numberInput, setNumberInput] = useState<string>('9');
   const [ageInput, setAgeInput] = useState<string>('18');
   const [pinPreview3D, setPinPreview3D] = useState<boolean>(true);
+  const showOptional3D = Boolean(enableOptional3D);
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
@@ -290,7 +293,9 @@ export function CreateCustomPlayerView({
     }));
     pushNotice(
       'success',
-      `Tampilan 3D diacak (${randomApp.heightCm} cm / ${randomApp.weightKg} kg)!`
+      showOptional3D
+        ? `Tampilan 3D diacak (${randomApp.heightCm} cm / ${randomApp.weightKg} kg)!`
+        : `Tampilan pemain diacak (${randomApp.heightCm} cm / ${randomApp.weightKg} kg)!`
     );
   };
 
@@ -416,7 +421,9 @@ export function CreateCustomPlayerView({
             <span className="hidden sm:inline">Kembali ke Menu Utama</span>
           </button>
           <span className="text-[11px] font-mono text-emerald-400 hidden md:inline">
-            Studio Buat Pemain Custom 3D ({customPlayers.length} Tersimpan)
+            {showOptional3D
+              ? `Studio Buat Pemain Custom 3D (${customPlayers.length} Tersimpan)`
+              : `Studio Buat Pemain Custom (${customPlayers.length} Tersimpan)`}
           </span>
           <button
             type="button"
@@ -438,7 +445,9 @@ export function CreateCustomPlayerView({
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold tracking-wider uppercase">
-                CREATE-A-PLAYER 3D STUDIO
+                {showOptional3D
+                  ? 'CREATE-A-PLAYER 3D STUDIO'
+                  : 'CREATE-A-PLAYER 2D STUDIO'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold">
                 {customPlayers.length} Pemain Custom Tersimpan
@@ -450,7 +459,9 @@ export function CreateCustomPlayerView({
                 : 'Buat Pemain Custom Baru (Dari Nol)'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-400">
-              Ciptakan pemain original Anda sendiri lengkap dengan wajah 3D, postur tubuh, tinggi &amp; berat badan, sepatu, selebrasi, hingga atribut — otomatis tersimpan di Karier &amp; Quick Match!
+              {showOptional3D
+                ? 'Ciptakan pemain original Anda sendiri lengkap dengan wajah 3D, postur tubuh, tinggi & berat badan, sepatu, selebrasi, hingga atribut — otomatis tersimpan di Karier & Quick Match!'
+                : 'Ciptakan pemain original Anda sendiri lengkap dengan wajah custom, postur tubuh, tinggi & berat badan, sepatu, selebrasi, hingga atribut — otomatis tersimpan di Karier & Quick Match!'}
             </p>
           </div>
 
@@ -644,23 +655,93 @@ export function CreateCustomPlayerView({
 
           return (
             <div className="relative flex flex-col lg:grid lg:grid-cols-12 gap-3 lg:gap-4 items-start">
-              {/* STICKY 3D PREVIEW STAGE (Mobile: compact pinned 3D stage; Desktop: full sticky sidebar) */}
+              {/* STICKY PREVIEW STAGE (Default 2D Avatar & Kit Card; Optional 3D when enabled in Settings) */}
               <div className={`w-full lg:col-span-5 ${stickyPositionClass}`}>
                 <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-2 sm:p-3 space-y-2.5 shadow-xl">
-                  <Player3DEditorPreview
-                    player={previewPlayer}
-                    club={targetClub}
-                    isPinned={pinPreview3D}
-                    onTogglePin={() => {
-                      soundEngine.playUiClick(1.05);
-                      setPinPreview3D((v) => !v);
-                    }}
-                    compactOnMobile={!isDesktopViewport}
-                    suggestedCameraFocus={
-                      activeTab === 'FACE' ? 'HEAD_CLOSEUP' : 'FULL_BODY'
-                    }
-                    liveBadgeText={`${draftPlayer.position} · OVR ${draftPlayer.overall2015}`}
-                  />
+                  {showOptional3D ? (
+                    <Player3DEditorPreview
+                      player={previewPlayer}
+                      club={targetClub}
+                      isPinned={pinPreview3D}
+                      onTogglePin={() => {
+                        soundEngine.playUiClick(1.05);
+                        setPinPreview3D((v) => !v);
+                      }}
+                      compactOnMobile={!isDesktopViewport}
+                      suggestedCameraFocus={
+                        activeTab === 'FACE' ? 'HEAD_CLOSEUP' : 'FULL_BODY'
+                      }
+                      liveBadgeText={`${draftPlayer.position} · OVR ${draftPlayer.overall2015}`}
+                    />
+                  ) : (
+                    <div
+                      data-testid="custom-player-2d-stage"
+                      className="relative rounded-xl border border-slate-800 bg-gradient-to-b from-[#0C192E] via-[#091224] to-[#060C18] p-3 sm:p-4 overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-bold">
+                            PRATINJAU 2D
+                          </span>
+                          <span className="text-[11px] font-mono font-bold text-slate-200">
+                            {draftPlayer.position} · OVR {draftPlayer.overall2015}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick(1.05);
+                            setPinPreview3D((v) => !v);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-[10px] font-semibold text-slate-300 cursor-pointer"
+                        >
+                          {pinPreview3D ? '📌 Tersemat' : '📌 Sematkan'}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row lg:flex-col items-center gap-3.5 py-3">
+                        <div className="relative flex items-center justify-center">
+                          <div
+                            className="absolute inset-0 rounded-full blur-xl opacity-30"
+                            style={{ backgroundColor: targetClub.primaryColor }}
+                          />
+                          <PlayerPortrait
+                            player={previewPlayer}
+                            primaryColor={targetClub.primaryColor}
+                            secondaryColor={targetClub.secondaryColor}
+                            size="lg"
+                          />
+                        </div>
+
+                        <div className="w-full space-y-2 text-center sm:text-left lg:text-center">
+                          <div className="flex items-center justify-center sm:justify-start lg:justify-center gap-2">
+                            <ClubBadge club={targetClub} size="xs" />
+                            <span className="text-xs font-bold text-white truncate">
+                              {targetClub.name}
+                            </span>
+                            <span className="text-xs font-mono text-emerald-300">
+                              #{draftPlayer.number}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-center sm:justify-start lg:justify-center gap-1.5 text-[10px] font-mono">
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">
+                              {resolvedApp.heightCm} cm · {resolvedApp.weightKg} kg
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">
+                              Postur {resolvedApp.bodyBuild}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200 flex items-center gap-1">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-white/40 inline-block"
+                                style={{ backgroundColor: resolvedApp.bootColor }}
+                              />
+                              Sepatu
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {isDesktopViewport && identityAndQuickControls}
                 </div>
@@ -680,9 +761,12 @@ export function CreateCustomPlayerView({
               {(
                 [
                   { id: 'IDENTITY', label: '🪪 Identitas' },
-                  { id: 'FACE', label: '👤 Wajah 3D' },
+                  { id: 'FACE', label: showOptional3D ? '👤 Wajah 3D' : '👤 Wajah' },
                   { id: 'BODY', label: '💪 Postur' },
-                  { id: 'GEAR', label: '👟 Sepatu & 3D' },
+                  {
+                    id: 'GEAR',
+                    label: showOptional3D ? '👟 Sepatu & 3D' : '👟 Sepatu & Gaya',
+                  },
                   { id: 'ATTRIBUTES', label: '⚡ Atribut' },
                 ] as { id: StudioTab; label: string }[]
               ).map((tab) => (
@@ -934,7 +1018,15 @@ export function CreateCustomPlayerView({
                       className="w-4 h-4 accent-emerald-400 rounded cursor-pointer"
                     />
                     <span>
-                      <strong>Langsung masukkan ke Starting XI (Starter)</strong> menggantikan pemain seposisi agar langsung tampil di pertandingan 3D!
+                      {showOptional3D ? (
+                        <>
+                          <strong>Langsung masukkan ke Starting XI (Starter)</strong> menggantikan pemain seposisi agar langsung tampil di pertandingan 3D!
+                        </>
+                      ) : (
+                        <>
+                          <strong>Langsung masukkan ke Starting XI (Starter)</strong> menggantikan pemain seposisi agar langsung tampil di pertandingan!
+                        </>
+                      )}
                     </span>
                   </label>
                 </div>
@@ -970,7 +1062,9 @@ export function CreateCustomPlayerView({
                 {/* HAIR STYLE */}
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-bold text-slate-300 uppercase">
-                    Gaya Rambut 3D (11 Model)
+                    {showOptional3D
+                      ? 'Gaya Rambut 3D (11 Model)'
+                      : 'Gaya Rambut (11 Model)'}
                   </label>
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
                     {HAIR_STYLE_OPTIONS.map((opt) => (
@@ -1087,7 +1181,9 @@ export function CreateCustomPlayerView({
                 {/* FACIAL MORPH SLIDERS */}
                 <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-2.5">
                   <div className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
-                    Sculpting Struktur Wajah 3D
+                    {showOptional3D
+                      ? 'Sculpting Struktur Wajah 3D'
+                      : 'Sculpting Struktur Wajah'}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {[
@@ -1353,7 +1449,9 @@ export function CreateCustomPlayerView({
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-bold text-slate-300 uppercase">
-                    Warna Sepatu 3D (8 Koleksi)
+                    {showOptional3D
+                      ? 'Warna Sepatu 3D (8 Koleksi)'
+                      : 'Warna Sepatu (8 Koleksi)'}
                   </label>
                   <div className="grid grid-cols-4 gap-2">
                     {BOOT_COLOR_PRESETS.map((boot) => (
@@ -1379,7 +1477,9 @@ export function CreateCustomPlayerView({
 
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-bold text-slate-300 uppercase">
-                    Selebrasi Gol 3D Andalan (10 Gaya)
+                    {showOptional3D
+                      ? 'Selebrasi Gol 3D Andalan (10 Gaya)'
+                      : 'Selebrasi Gol Andalan (10 Gaya)'}
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                     {CELEBRATION_OPTIONS.map((cel) => (
@@ -1652,7 +1752,15 @@ export function CreateCustomPlayerView({
 
                   {customPlayers.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-6 text-center text-xs sm:text-sm text-slate-400">
-                      Belum ada pemain custom yang dibuat. Ketik nama pemain di atas, atur wajah &amp; postur 3D-nya, lalu klik <strong className="text-emerald-300">✨ BUAT &amp; MASUKKAN KE KLUB</strong>!
+                      {showOptional3D ? (
+                        <>
+                          Belum ada pemain custom yang dibuat. Ketik nama pemain di atas, atur wajah &amp; postur 3D-nya, lalu klik <strong className="text-emerald-300">✨ BUAT &amp; MASUKKAN KE KLUB</strong>!
+                        </>
+                      ) : (
+                        <>
+                          Belum ada pemain custom yang dibuat. Ketik nama pemain di atas, atur wajah &amp; posturnya, lalu klik <strong className="text-emerald-300">✨ BUAT &amp; MASUKKAN KE KLUB</strong>!
+                        </>
+                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

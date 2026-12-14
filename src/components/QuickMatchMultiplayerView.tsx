@@ -70,6 +70,9 @@ const FALLBACK_GAME_SETTINGS: GameSettings = {
   showPassVectorLines: true,
   autoShowWeekToast: true,
   difficulty: 'REALISTIC_2015',
+  enableOptional3D: false,
+  enableTitle3DBackground: false,
+  fmDirectorMode: 'FULL_2D',
 };
 
 const SESSION_CLIENT_KEY = 'et2015_qm_client_id';
@@ -3544,6 +3547,7 @@ export function QuickMatchMultiplayerView({
             fixture={replayFixture}
             homeClub={clubMap.get(replayFixture.homeClubId)!}
             awayClub={clubMap.get(replayFixture.awayClubId)!}
+            enableOptional3D={Boolean(effectiveSettings.enableOptional3D)}
             onClose={() => setReplayFixture(null)}
           />
         )}

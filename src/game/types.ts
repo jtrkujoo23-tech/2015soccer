@@ -493,6 +493,9 @@ export interface GameSettings {
   showPassVectorLines: boolean;
   autoShowWeekToast: boolean;
   difficulty: 'CASUAL' | 'REALISTIC_2015' | 'HARDCORE';
+  displayModeVersion?: number;
+  enableOptional3D?: boolean;
+  enableTitle3DBackground?: boolean;
   fmDirectorMode?: 'AUTO_KEY_3D' | 'AUTO_EXTENDED_3D' | 'FULL_3D' | 'FULL_2D';
   preferred3DCamera?:
     | '3D_BROADCAST'

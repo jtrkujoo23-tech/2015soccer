@@ -5690,7 +5690,13 @@ test('3D Match Engine & Articulated Football Biomechanics: evaluates all locomot
   );
   assert.ok(penCam.position[0] > 25 && penCam.lookAt[0] > 45);
 
-  // 11) Persistent 3D Preferences Defaults & Override Merge
+  // 11) Persistent 2D Default & Optional 3D Preferences Merge
+  assert.equal(DEFAULT_MATCH_3D_PREFS.fmDirectorMode, 'FULL_2D');
+  assert.equal(DEFAULT_MATCH_3D_PREFS.enableOptional3D, false);
+  const defaultPrefs = loadMatch3DPreferences();
+  assert.equal(defaultPrefs.fmDirectorMode, 'FULL_2D');
+  assert.equal(defaultPrefs.enableOptional3D, false);
+
   const mergedPrefs = loadMatch3DPreferences({
     stadiumArch: 'WEMBLEY_ARCH',
     fmDirectorMode: 'AUTO_EXTENDED_3D',
@@ -5698,6 +5704,46 @@ test('3D Match Engine & Articulated Football Biomechanics: evaluates all locomot
   assert.equal(mergedPrefs.stadiumArch, 'WEMBLEY_ARCH');
   assert.equal(mergedPrefs.fmDirectorMode, 'AUTO_EXTENDED_3D');
   assert.equal(mergedPrefs.turfPattern, DEFAULT_MATCH_3D_PREFS.turfPattern);
+
+  // Legacy pre-v2 stored prefs must reset once to pure 2D default, while explicit v2 save keeps optional 3D
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const mockStore: Record<string, string> = {
+    europa_tactica_2015_match3d_prefs_v1: JSON.stringify({
+      enableOptional3D: true,
+      fmDirectorMode: 'AUTO_KEY_3D',
+    }),
+  };
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => (k in mockStore ? mockStore[k] : null),
+      setItem: (k: string, v: string) => {
+        mockStore[k] = String(v);
+      },
+    },
+  };
+  try {
+    const migratedPrefs = loadMatch3DPreferences();
+    assert.equal(migratedPrefs.enableOptional3D, false);
+    assert.equal(migratedPrefs.fmDirectorMode, 'FULL_2D');
+    assert.equal(migratedPrefs.displayModeVersion, 2);
+
+    // Once saved with v2 explicitly opting into 3D, it persists across subsequent loads
+    const savedV2 = JSON.parse(
+      mockStore.europa_tactica_2015_match3d_prefs_v1
+    );
+    assert.equal(savedV2.displayModeVersion, 2);
+    mockStore.europa_tactica_2015_match3d_prefs_v1 = JSON.stringify({
+      ...savedV2,
+      enableOptional3D: true,
+      fmDirectorMode: 'FULL_3D',
+      displayModeVersion: 2,
+    });
+    const optedInV2 = loadMatch3DPreferences();
+    assert.equal(optedInV2.enableOptional3D, true);
+    assert.equal(optedInV2.fmDirectorMode, 'FULL_3D');
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+  }
 
   // 12) Separate Fast 2D FM Pace vs Smooth Enjoyable 3D Broadcast Pace
   const fast2DAt2x = computeEffectiveMatchTempo({

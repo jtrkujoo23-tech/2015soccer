@@ -19,6 +19,7 @@ interface SquadAbilitiesViewProps {
   clubs: Club[];
   userClubId: string;
   fixtures?: Fixture[];
+  enableOptional3D?: boolean;
 }
 
 type SortKey =
@@ -36,6 +37,7 @@ export function SquadAbilitiesView({
   clubs,
   userClubId,
   fixtures = [],
+  enableOptional3D = false,
 }: SquadAbilitiesViewProps) {
   const [selectedClubId, setSelectedClubId] = useState<string>(userClubId);
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'ATT' | 'MID' | 'DEF'>(
@@ -1091,6 +1093,7 @@ export function SquadAbilitiesView({
             fixture={replayFixture}
             homeClub={clubMap.get(replayFixture.homeClubId)!}
             awayClub={clubMap.get(replayFixture.awayClubId)!}
+            enableOptional3D={Boolean(enableOptional3D)}
             onClose={() => setReplayFixture(null)}
           />
         )}

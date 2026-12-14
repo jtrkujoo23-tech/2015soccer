@@ -79,6 +79,7 @@ interface MatchPitch3DCanvasProps {
   onChangeFmDirectorMode?: (mode: FMHighlightDirectorMode) => void;
   fmHighlightReasonLabel?: string | null;
   isVisible?: boolean;
+  onWebGLUnavailable?: () => void;
 }
 
 
@@ -914,8 +915,11 @@ export const MatchPitch3DCanvas: React.FC<MatchPitch3DCanvasProps> = ({
   onChangeFmDirectorMode,
   fmHighlightReasonLabel,
   isVisible = true,
+  onWebGLUnavailable,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const onWebGLUnavailableRef = useRef(onWebGLUnavailable);
+  onWebGLUnavailableRef.current = onWebGLUnavailable;
   const carrierLabelRef = useRef<HTMLDivElement | null>(null);
   const [activeAdCampaignIdx, setActiveAdCampaignIdx] = useState(0);
   const [liveActionCallout, setLiveActionCallout] = useState<string>('');
@@ -1085,54 +1089,73 @@ export const MatchPitch3DCanvas: React.FC<MatchPitch3DCanvasProps> = ({
     const width = Math.max(200, container.clientWidth || 360);
     const height = Math.max(160, container.clientHeight || 260);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer | null = null;
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
+    let isSoftwareGl = false;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let stadiumEnvTex: THREE.Texture | null = null;
 
-    const gl = renderer.getContext();
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const unmasked = dbg
-      ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
-      : '';
-    const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software/i.test(
-      unmasked
-    );
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
 
-    // IMPORTANT: Call setPixelRatio BEFORE setSize so Three.js allocates the WebGL drawing buffer at full target resolution!
-    const initialPixelRatio = resolveEffective3DPixelRatio(
-      resolution3DRef.current,
-      window.devicePixelRatio || 1,
-      isSoftwareGl
-    );
-    renderer.setPixelRatio(initialPixelRatio);
-    renderer.setSize(width, height, false);
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    renderer.domElement.style.display = 'block';
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+      gl = renderer.getContext();
+      if (!gl || gl.isContextLost()) {
+        throw new Error('WebGL context unavailable');
+      }
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const unmasked = dbg
+        ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
+        : '';
+      isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software/i.test(unmasked);
 
-    if (!isSoftwareGl) {
-      renderer.shadowMap.enabled = resolution3DRef.current !== 'LOW';
-      renderer.shadowMap.type = THREE.PCFShadowMap;
+      // IMPORTANT: Call setPixelRatio BEFORE setSize so Three.js allocates the WebGL drawing buffer at full target resolution!
+      const initialPixelRatio = resolveEffective3DPixelRatio(
+        resolution3DRef.current,
+        window.devicePixelRatio || 1,
+        isSoftwareGl
+      );
+      renderer.setPixelRatio(initialPixelRatio);
+      renderer.setSize(width, height, false);
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      renderer.domElement.style.display = 'block';
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+
+      if (!isSoftwareGl) {
+        renderer.shadowMap.enabled = resolution3DRef.current !== 'LOW';
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+      }
+
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+    } catch {
+      try {
+        renderer?.dispose();
+      } catch {
+        // ignore
+      }
+      onWebGLUnavailableRef.current?.();
+      return;
     }
-
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const sceneBgColor = new THREE.Color(0x060b16);
     scene.background = sceneBgColor;
     scene.fog = new THREE.FogExp2(0x060b16, 0.0036);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const stadiumEnvTex = pmrem.fromScene(
-      new RoomEnvironment(),
-      0.04
-    ).texture;
-    scene.environment =
-      resolution3DRef.current === 'LOW' ? null : stadiumEnvTex;
+    try {
+      pmrem = new THREE.PMREMGenerator(renderer);
+      stadiumEnvTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment =
+        resolution3DRef.current === 'LOW' ? null : stadiumEnvTex;
+    } catch {
+      stadiumEnvTex = null;
+      scene.environment = null;
+    }
 
     const maxAnisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     const sharedContactShadowTex = createSoftContactShadowTexture();
@@ -5305,7 +5328,15 @@ export const MatchPitch3DCanvas: React.FC<MatchPitch3DCanvasProps> = ({
       }
     };
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (!disposed) {
+        onWebGLUnavailableRef.current?.();
+      }
+    };
+
     const domElem = renderer.domElement;
+    domElem.addEventListener('webglcontextlost', onContextLost);
     domElem.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
@@ -5384,14 +5415,15 @@ export const MatchPitch3DCanvas: React.FC<MatchPitch3DCanvasProps> = ({
         window.clearTimeout(idleTimeoutId);
       }
       cancelAnimationFrame(rafId);
+      domElem.removeEventListener('webglcontextlost', onContextLost);
       domElem.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       domElem.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
-      stadiumEnvTex.dispose();
-      pmrem.dispose();
+      stadiumEnvTex?.dispose();
+      pmrem?.dispose();
       adTexture.dispose();
       jumboTex.dispose();
       activeSkyTex.dispose();

@@ -3,11 +3,13 @@
 Proyek ini sudah dilengkapi **Capacitor Android** (`android/`) dan **GitHub Actions auto-build** (`.github/workflows/build-android-apk.yml`).
 
 ## Cara 1: Otomatis Tanpa PC (GitHub Actions — Paling Mudah)
-1. Export / push proyek ini ke repository **GitHub** kamu (branch `main` atau `master`).
-2. Buka repository di GitHub, lalu klik tab **Actions**.
+1. Export / push proyek ini ke repository **GitHub** kamu (`https://github.com/jtrkujoo23-tech/2015soccer`).
+2. Buka tab **Actions** (`https://github.com/jtrkujoo23-tech/2015soccer/actions`).
 3. Pilih workflow **Build Android APK** (otomatis berjalan saat push, atau klik tombol **Run workflow**).
-4. Tunggu ~2–3 menit sampai selesai (centang hijau), lalu scroll ke bagian **Artifacts** dan unduh **`Europa-Tactica-2015-APK`**.
-5. Ekstrak file ZIP tersebut dan install **`Europa-Tactica-2015.apk`** langsung di HP Android kamu.
+4. Tunggu ~2–3 menit sampai selesai (centang hijau), lalu:
+   - Unduh langsung **`Europa-Tactica-2015.apk`** tanpa ZIP dari **Releases → Latest** (`https://github.com/jtrkujoo23-tech/2015soccer/releases/latest/download/Europa-Tactica-2015.apk`), **atau**
+   - Scroll ke bagian **Artifacts** dan unduh **`Europa-Tactica-2015-APK`**, lalu ekstrak ZIP-nya untuk mendapatkan **`Europa-Tactica-2015.apk`**.
+   *(Catatan: Jika repo masih Private, pastikan kamu login GitHub di browser saat membuka link tersebut, atau ubah visibilitas repo ke Public agar link unduhan terbuka untuk umum.)*
 
 > **Opsional (Release APK bertanda tangan Play Store):**
 > Tambahkan 4 repository secrets di GitHub (`Settings > Secrets and variables > Actions`):

@@ -58,6 +58,7 @@ interface MatchReplayModalProps {
   fixture: Fixture;
   homeClub: Club;
   awayClub: Club;
+  enableOptional3D?: boolean;
   onClose: () => void;
 }
 
@@ -130,6 +131,7 @@ export function MatchReplayModal({
   fixture,
   homeClub,
   awayClub,
+  enableOptional3D,
   onClose,
 }: MatchReplayModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -190,22 +192,34 @@ export function MatchReplayModal({
   const showShotMapRef = useRef<boolean>(showShotMapOverlay);
   showShotMapRef.current = showShotMapOverlay;
 
-  // Unified 2D Classic <-> 3D Stadium Replay Camera & FM Highlight Director State (Persisted)
+  // Unified 2D Classic <-> 3D Stadium Replay Camera & FM Highlight Director State (Persisted; Default 2D, 3D Optional)
   const initial3DPrefs = useMemo(() => loadMatch3DPreferences(), []);
+  const optional3DEnabled =
+    typeof enableOptional3D === 'boolean'
+      ? enableOptional3D
+      : Boolean(initial3DPrefs.enableOptional3D);
+  const [webgl3DFailed, setWebgl3DFailed] = useState<boolean>(false);
+  const optional3DEnabledRef = useRef<boolean>(optional3DEnabled);
+  optional3DEnabledRef.current = optional3DEnabled;
+  const webgl3DFailedRef = useRef<boolean>(webgl3DFailed);
+  webgl3DFailedRef.current = webgl3DFailed;
+
   const [fmDirectorMode, setFmDirectorMode] =
-    useState<FMHighlightDirectorMode>(initial3DPrefs.fmDirectorMode);
+    useState<FMHighlightDirectorMode>(
+      optional3DEnabled ? initial3DPrefs.fmDirectorMode : 'FULL_2D'
+    );
   const [preferred3DCamera, setPreferred3DCamera] = useState<
     Exclude<Camera3DPreset, '2D_CLASSIC'>
   >(initial3DPrefs.preferred3DCamera);
   const [camera3DPreset, setCamera3DPreset] = useState<Camera3DPreset>(() =>
-    initial3DPrefs.fmDirectorMode === 'FULL_3D'
+    optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
       ? initial3DPrefs.preferred3DCamera
       : '2D_CLASSIC'
   );
   const [fmHighlightReasonLabel, setFmHighlightReasonLabel] = useState<
     string | null
   >(() =>
-    initial3DPrefs.fmDirectorMode === 'FULL_3D'
+    optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
       ? '🏟️ FULL MATCH 3D STADIUM'
       : null
   );
@@ -217,36 +231,41 @@ export function MatchReplayModal({
     lastActiveCam: Camera3DPreset;
     lastReason: string | null;
   }>({
-    mode: initial3DPrefs.fmDirectorMode,
+    mode: optional3DEnabled ? initial3DPrefs.fmDirectorMode : 'FULL_2D',
     preferredCam: initial3DPrefs.preferred3DCamera,
     lastActiveCam:
-      initial3DPrefs.fmDirectorMode === 'FULL_3D'
+      optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
         ? initial3DPrefs.preferred3DCamera
         : '2D_CLASSIC',
     lastReason:
-      initial3DPrefs.fmDirectorMode === 'FULL_3D'
+      optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
         ? '🏟️ FULL MATCH 3D STADIUM'
         : null,
   });
-  fmDirectorStateRef.current.mode = fmDirectorMode;
+  fmDirectorStateRef.current.mode =
+    optional3DEnabled && !webgl3DFailed ? fmDirectorMode : 'FULL_2D';
   fmDirectorStateRef.current.preferredCam = preferred3DCamera;
 
   const handleSelectFmDirectorMode = (nextMode: FMHighlightDirectorMode) => {
-    setFmDirectorMode(nextMode);
-    fmDirectorStateRef.current.mode = nextMode;
-    saveMatch3DPreferences({ fmDirectorMode: nextMode });
-    if (nextMode === 'FULL_3D') {
+    const resolvedMode: FMHighlightDirectorMode =
+      !optional3DEnabled || webgl3DFailed ? 'FULL_2D' : nextMode;
+    setFmDirectorMode(resolvedMode);
+    fmDirectorStateRef.current.mode = resolvedMode;
+    saveMatch3DPreferences({ fmDirectorMode: resolvedMode });
+    if (resolvedMode === 'FULL_3D') {
       const cam = fmDirectorStateRef.current.preferredCam;
       fmDirectorStateRef.current.lastActiveCam = cam;
       fmDirectorStateRef.current.lastReason = '🏟️ FULL MATCH 3D STADIUM';
       setCamera3DPreset(cam);
       setFmHighlightReasonLabel('🏟️ FULL MATCH 3D STADIUM');
-    } else if (nextMode === 'FULL_2D') {
+    } else if (resolvedMode === 'FULL_2D') {
       fmHangoverTimerRef.current = 0;
       fmDirectorStateRef.current.lastActiveCam = '2D_CLASSIC';
       fmDirectorStateRef.current.lastReason = null;
       setCamera3DPreset('2D_CLASSIC');
       setFmHighlightReasonLabel(null);
+    } else {
+      fmHangoverTimerRef.current = 0;
     }
   };
 
@@ -5163,39 +5182,56 @@ export function MatchReplayModal({
         simMinuteFloat >= maxMinute &&
         fixture.homeGoals !== fixture.awayGoals;
 
-      // Evaluate FM Automatic 2D <-> 3D Highlight Director every frame in Replay
-      const fmEval = evaluateFMHighlightDirector({
-        directorMode: fmDirectorStateRef.current.mode,
-        preferred3DCamera: fmDirectorStateRef.current.preferredCam,
-        isMatchActive: isPlayingRef.current && simMinuteFloat < maxMinute,
-        ballNormX: ball.x,
-        ballNormY: ball.y,
-        shotActive: ball.shotActive,
-        goalCelebrationTimer: ball.goalResetTimer,
-        setPieceActive: setPiece.active,
-        setPieceKind: setPiece.kind,
-        varActive: manual3DTriggersRef.current.varTimer > 0,
-        walkoutTimer: manual3DTriggersRef.current.walkoutTimer,
-        trophyCeremonyActive:
-          manual3DTriggersRef.current.trophyActive || autoTrophyOnFinalEnd,
-        penaltyShootoutActive: false,
-        cardOrSubActive:
-          (callout.timer > 0 &&
-            (callout.text.includes('KARTU') ||
-              callout.text.includes('PENALTI'))) ||
-          officials.fourthBoard.timer > 0,
-        prevHangoverTimer: fmHangoverTimerRef.current,
-        dt,
-      });
-      fmHangoverTimerRef.current = fmEval.nextHangoverTimer;
-      fmTempoMultRef.current = fmEval.tempoMultiplier;
-      if (fmEval.activeCameraPreset !== fmDirectorStateRef.current.lastActiveCam) {
-        fmDirectorStateRef.current.lastActiveCam = fmEval.activeCameraPreset;
-        setCamera3DPreset(fmEval.activeCameraPreset);
-      }
-      if (fmEval.highlightReasonLabel !== fmDirectorStateRef.current.lastReason) {
-        fmDirectorStateRef.current.lastReason = fmEval.highlightReasonLabel;
-        setFmHighlightReasonLabel(fmEval.highlightReasonLabel);
+      // Evaluate FM Automatic 2D <-> 3D Highlight Director every frame in Replay ONLY when optional 3D is active & WebGL is healthy
+      if (
+        !optional3DEnabledRef.current ||
+        webgl3DFailedRef.current ||
+        fmDirectorStateRef.current.mode === 'FULL_2D'
+      ) {
+        fmHangoverTimerRef.current = 0;
+        fmTempoMultRef.current = 1.0;
+        if (fmDirectorStateRef.current.lastActiveCam !== '2D_CLASSIC') {
+          fmDirectorStateRef.current.lastActiveCam = '2D_CLASSIC';
+          setCamera3DPreset('2D_CLASSIC');
+        }
+        if (fmDirectorStateRef.current.lastReason !== null) {
+          fmDirectorStateRef.current.lastReason = null;
+          setFmHighlightReasonLabel(null);
+        }
+      } else {
+        const fmEval = evaluateFMHighlightDirector({
+          directorMode: fmDirectorStateRef.current.mode,
+          preferred3DCamera: fmDirectorStateRef.current.preferredCam,
+          isMatchActive: isPlayingRef.current && simMinuteFloat < maxMinute,
+          ballNormX: ball.x,
+          ballNormY: ball.y,
+          shotActive: ball.shotActive,
+          goalCelebrationTimer: ball.goalResetTimer,
+          setPieceActive: setPiece.active,
+          setPieceKind: setPiece.kind,
+          varActive: manual3DTriggersRef.current.varTimer > 0,
+          walkoutTimer: manual3DTriggersRef.current.walkoutTimer,
+          trophyCeremonyActive:
+            manual3DTriggersRef.current.trophyActive || autoTrophyOnFinalEnd,
+          penaltyShootoutActive: false,
+          cardOrSubActive:
+            (callout.timer > 0 &&
+              (callout.text.includes('KARTU') ||
+                callout.text.includes('PENALTI'))) ||
+            officials.fourthBoard.timer > 0,
+          prevHangoverTimer: fmHangoverTimerRef.current,
+          dt,
+        });
+        fmHangoverTimerRef.current = fmEval.nextHangoverTimer;
+        fmTempoMultRef.current = fmEval.tempoMultiplier;
+        if (fmEval.activeCameraPreset !== fmDirectorStateRef.current.lastActiveCam) {
+          fmDirectorStateRef.current.lastActiveCam = fmEval.activeCameraPreset;
+          setCamera3DPreset(fmEval.activeCameraPreset);
+        }
+        if (fmEval.highlightReasonLabel !== fmDirectorStateRef.current.lastReason) {
+          fmDirectorStateRef.current.lastReason = fmEval.highlightReasonLabel;
+          setFmHighlightReasonLabel(fmEval.highlightReasonLabel);
+        }
       }
 
       live3DSnapshotRef.current = {
@@ -5430,7 +5466,9 @@ export function MatchReplayModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-emerald-400">
                 <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 font-bold">
-                  🎬 MATCH 2D / 3D &amp; REPLAY PERTANDINGAN
+                  {optional3DEnabled
+                    ? '🎬 MATCH 2D / 3D & REPLAY PERTANDINGAN'
+                    : '🎬 MATCH 2D & REPLAY PERTANDINGAN'}
                 </span>
                 <span className="truncate">{fixture.stageLabel}</span>
               </div>
@@ -5471,54 +5509,58 @@ export function MatchReplayModal({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="btn-replay-cycle-fm-highlights"
-              title="Ganti Mode Sutradara Highlight FM (Key 3D / Extended 3D / Full 3D / Full 2D)"
-              onClick={() => {
-                soundEngine.playUiClick();
-                const order: FMHighlightDirectorMode[] = [
-                  'AUTO_KEY_3D',
-                  'AUTO_EXTENDED_3D',
-                  'FULL_3D',
-                  'FULL_2D',
-                ];
-                const nextIdx =
-                  (order.indexOf(fmDirectorMode) + 1) % order.length;
-                handleSelectFmDirectorMode(order[nextIdx]);
-              }}
-              className="px-2.5 py-1.5 rounded-xl text-xs font-extrabold border border-amber-400/50 bg-amber-400/15 text-amber-300 cursor-pointer transition-colors"
-            >
-              {fmDirectorMode === 'AUTO_KEY_3D'
-                ? '🎬 Key 3D (FM)'
-                : fmDirectorMode === 'AUTO_EXTENDED_3D'
-                ? '📽️ Extended 3D'
-                : fmDirectorMode === 'FULL_3D'
-                ? '🏟️ Full 3D'
-                : '📋 Full 2D'}
-            </button>
+            {optional3DEnabled && !webgl3DFailed && (
+              <>
+                <button
+                  type="button"
+                  data-testid="btn-replay-cycle-fm-highlights"
+                  title="Ganti Mode Sutradara Highlight FM (Key 3D / Extended 3D / Full 3D / Full 2D)"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    const order: FMHighlightDirectorMode[] = [
+                      'FULL_2D',
+                      'AUTO_KEY_3D',
+                      'AUTO_EXTENDED_3D',
+                      'FULL_3D',
+                    ];
+                    const nextIdx =
+                      (order.indexOf(fmDirectorMode) + 1) % order.length;
+                    handleSelectFmDirectorMode(order[nextIdx]);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-extrabold border border-amber-400/50 bg-amber-400/15 text-amber-300 cursor-pointer transition-colors"
+                >
+                  {fmDirectorMode === 'AUTO_KEY_3D'
+                    ? '🎬 Key 3D (FM)'
+                    : fmDirectorMode === 'AUTO_EXTENDED_3D'
+                    ? '📽️ Extended 3D'
+                    : fmDirectorMode === 'FULL_3D'
+                    ? '🏟️ Full 3D'
+                    : '📋 Full 2D'}
+                </button>
 
-            <button
-              type="button"
-              data-testid="btn-replay-toggle-2d-3d"
-              onClick={() => {
-                soundEngine.playUiClick();
-                if (camera3DPreset !== '2D_CLASSIC') {
-                  handleSelectFmDirectorMode('FULL_2D');
-                } else {
-                  handleSelectFmDirectorMode('FULL_3D');
-                }
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
-                camera3DPreset !== '2D_CLASSIC'
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-300'
-                  : 'bg-sky-500/20 text-sky-200 border-sky-400/50 hover:bg-sky-500/30'
-              }`}
-            >
-              {camera3DPreset !== '2D_CLASSIC'
-                ? '📋 Ke Kamera 2D'
-                : '🎥 Mode 3D Stadion'}
-            </button>
+                <button
+                  type="button"
+                  data-testid="btn-replay-toggle-2d-3d"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    if (camera3DPreset !== '2D_CLASSIC') {
+                      handleSelectFmDirectorMode('FULL_2D');
+                    } else {
+                      handleSelectFmDirectorMode('FULL_3D');
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                    camera3DPreset !== '2D_CLASSIC'
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                      : 'bg-sky-500/20 text-sky-200 border-sky-400/50 hover:bg-sky-500/30'
+                  }`}
+                >
+                  {camera3DPreset !== '2D_CLASSIC'
+                    ? '📋 Ke Kamera 2D'
+                    : '🎥 Mode 3D Stadion'}
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -5642,84 +5684,90 @@ export function MatchReplayModal({
             </div>
 
             <div className="relative w-full aspect-[16/10] bg-[#040914] rounded-xl border border-slate-800 overflow-hidden shadow-inner">
-              <div
-                className={
-                  camera3DPreset !== '2D_CLASSIC'
-                    ? 'absolute inset-0 z-10 opacity-100 pointer-events-auto transition-opacity duration-200'
-                    : 'absolute inset-0 z-0 opacity-0 pointer-events-none'
-                }
-              >
-                <MatchPitch3DCanvas
-                  snapshotRef={live3DSnapshotRef}
-                  isVisible={camera3DPreset !== '2D_CLASSIC'}
-                  cameraPreset={
-                    camera3DPreset === '2D_CLASSIC'
-                      ? preferred3DCamera
-                      : camera3DPreset
+              {optional3DEnabled && !webgl3DFailed && fmDirectorMode !== 'FULL_2D' && (
+                <div
+                  className={
+                    camera3DPreset !== '2D_CLASSIC'
+                      ? 'absolute inset-0 z-10 opacity-100 pointer-events-auto transition-opacity duration-200'
+                      : 'absolute inset-0 z-0 opacity-0 pointer-events-none'
                   }
-                  onChangeCameraPreset={(preset) => {
-                    soundEngine.playUiClick();
-                    if (preset === '2D_CLASSIC') {
+                >
+                  <MatchPitch3DCanvas
+                    snapshotRef={live3DSnapshotRef}
+                    isVisible={camera3DPreset !== '2D_CLASSIC'}
+                    onWebGLUnavailable={() => {
+                      setWebgl3DFailed(true);
                       handleSelectFmDirectorMode('FULL_2D');
-                    } else {
-                      setPreferred3DCamera(preset);
-                      saveMatch3DPreferences({ preferred3DCamera: preset });
-                      fmDirectorStateRef.current.preferredCam = preset;
-                      fmDirectorStateRef.current.lastActiveCam = preset;
-                      setCamera3DPreset(preset);
+                    }}
+                    cameraPreset={
+                      camera3DPreset === '2D_CLASSIC'
+                        ? preferred3DCamera
+                        : camera3DPreset
                     }
-                  }}
-                  stadiumArch={stadiumArch3D}
-                  onChangeStadiumArch={(arch) => {
-                    soundEngine.playUiClick();
-                    setStadiumArch3D(arch);
-                    saveMatch3DPreferences({ stadiumArch: arch });
-                  }}
-                  turfPattern={turfPattern3D}
-                  onChangeTurfPattern={(pat) => {
-                    soundEngine.playUiClick();
-                    setTurfPattern3D(pat);
-                    saveMatch3DPreferences({ turfPattern: pat });
-                  }}
-                  lightingMode={lightingMode3D}
-                  onChangeLightingMode={(light) => {
-                    soundEngine.playUiClick();
-                    setLightingMode3D(light);
-                    saveMatch3DPreferences({ lightingMode: light });
-                  }}
-                  onTriggerWalkout={() => {
-                    soundEngine.playUiClick();
-                    manual3DTriggersRef.current.trophyActive = false;
-                    manual3DTriggersRef.current.varTimer = 0;
-                    manual3DTriggersRef.current.walkoutTimer = 6.5;
-                  }}
-                  onTriggerVarCheck={() => {
-                    soundEngine.playWhistle(false);
-                    manual3DTriggersRef.current.trophyActive = false;
-                    manual3DTriggersRef.current.walkoutTimer = 0;
-                    manual3DTriggersRef.current.varTimer = 4.5;
-                  }}
-                  onTriggerTrophyCeremony={() => {
-                    soundEngine.playGoalFanfare();
-                    manual3DTriggersRef.current.trophyActive =
-                      !manual3DTriggersRef.current.trophyActive;
-                  }}
-                  showMiniRadar={show3DMiniRadar}
-                  onToggleMiniRadar={() =>
-                    setShow3DMiniRadar((prev) => {
-                      const next = !prev;
-                      saveMatch3DPreferences({ showMiniRadar: next });
-                      return next;
-                    })
-                  }
-                  fmDirectorMode={fmDirectorMode}
-                  onChangeFmDirectorMode={(mode) => {
-                    soundEngine.playUiClick();
-                    handleSelectFmDirectorMode(mode);
-                  }}
-                  fmHighlightReasonLabel={fmHighlightReasonLabel}
-                />
-              </div>
+                    onChangeCameraPreset={(preset) => {
+                      soundEngine.playUiClick();
+                      if (preset === '2D_CLASSIC') {
+                        handleSelectFmDirectorMode('FULL_2D');
+                      } else {
+                        setPreferred3DCamera(preset);
+                        saveMatch3DPreferences({ preferred3DCamera: preset });
+                        fmDirectorStateRef.current.preferredCam = preset;
+                        fmDirectorStateRef.current.lastActiveCam = preset;
+                        setCamera3DPreset(preset);
+                      }
+                    }}
+                    stadiumArch={stadiumArch3D}
+                    onChangeStadiumArch={(arch) => {
+                      soundEngine.playUiClick();
+                      setStadiumArch3D(arch);
+                      saveMatch3DPreferences({ stadiumArch: arch });
+                    }}
+                    turfPattern={turfPattern3D}
+                    onChangeTurfPattern={(pat) => {
+                      soundEngine.playUiClick();
+                      setTurfPattern3D(pat);
+                      saveMatch3DPreferences({ turfPattern: pat });
+                    }}
+                    lightingMode={lightingMode3D}
+                    onChangeLightingMode={(light) => {
+                      soundEngine.playUiClick();
+                      setLightingMode3D(light);
+                      saveMatch3DPreferences({ lightingMode: light });
+                    }}
+                    onTriggerWalkout={() => {
+                      soundEngine.playUiClick();
+                      manual3DTriggersRef.current.trophyActive = false;
+                      manual3DTriggersRef.current.varTimer = 0;
+                      manual3DTriggersRef.current.walkoutTimer = 6.5;
+                    }}
+                    onTriggerVarCheck={() => {
+                      soundEngine.playWhistle(false);
+                      manual3DTriggersRef.current.trophyActive = false;
+                      manual3DTriggersRef.current.walkoutTimer = 0;
+                      manual3DTriggersRef.current.varTimer = 4.5;
+                    }}
+                    onTriggerTrophyCeremony={() => {
+                      soundEngine.playGoalFanfare();
+                      manual3DTriggersRef.current.trophyActive =
+                        !manual3DTriggersRef.current.trophyActive;
+                    }}
+                    showMiniRadar={show3DMiniRadar}
+                    onToggleMiniRadar={() =>
+                      setShow3DMiniRadar((prev) => {
+                        const next = !prev;
+                        saveMatch3DPreferences({ showMiniRadar: next });
+                        return next;
+                      })
+                    }
+                    fmDirectorMode={fmDirectorMode}
+                    onChangeFmDirectorMode={(mode) => {
+                      soundEngine.playUiClick();
+                      handleSelectFmDirectorMode(mode);
+                    }}
+                    fmHighlightReasonLabel={fmHighlightReasonLabel}
+                  />
+                </div>
+              )}
 
               <canvas
                 ref={canvasRef}
@@ -5729,14 +5777,19 @@ export function MatchReplayModal({
                 width={860}
                 height={538}
                 className={
-                  camera3DPreset === '2D_CLASSIC'
+                  !(
+                    optional3DEnabled &&
+                    !webgl3DFailed &&
+                    fmDirectorMode !== 'FULL_2D' &&
+                    camera3DPreset !== '2D_CLASSIC'
+                  )
                     ? 'relative z-[5] w-full h-full object-contain block cursor-pointer'
                     : show3DMiniRadar
                     ? 'absolute bottom-2 left-2 z-20 w-32 h-20 sm:w-44 sm:h-28 rounded-lg border border-emerald-400/70 shadow-2xl opacity-90 hover:opacity-100 transition-opacity cursor-pointer'
                     : 'opacity-0 pointer-events-none absolute inset-0 w-full h-full'
                 }
               />
-              {camera3DPreset === '2D_CLASSIC' && (
+              {optional3DEnabled && !webgl3DFailed && camera3DPreset === '2D_CLASSIC' && (
                 <div className="absolute bottom-2 right-2.5 z-20 flex flex-wrap items-center gap-1 bg-slate-950/85 border border-white/15 px-2 py-1 rounded-md">
                   <span className="text-[10px] font-mono text-amber-300 mr-1">
                     📡 FM Replay:
@@ -5956,6 +6009,16 @@ export function MatchReplayModal({
                     label: 'Tekel Menang',
                     home: `${fixture.homeTackles}`,
                     away: `${fixture.awayTackles}`,
+                  },
+                  {
+                    label: 'Akurasi Tembak',
+                    home: `${fixture.homeShots > 0 ? Math.round((fixture.homeShotsOnTarget / fixture.homeShots) * 100) : 0}%`,
+                    away: `${fixture.awayShots > 0 ? Math.round((fixture.awayShotsOnTarget / fixture.awayShots) * 100) : 0}%`,
+                  },
+                  {
+                    label: 'Konversi Gol',
+                    home: `${fixture.homeShots > 0 ? Math.round((fixture.homeGoals / fixture.homeShots) * 100) : 0}%`,
+                    away: `${fixture.awayShots > 0 ? Math.round((fixture.awayGoals / fixture.awayShots) * 100) : 0}%`,
                   },
                   {
                     label: 'Offside',

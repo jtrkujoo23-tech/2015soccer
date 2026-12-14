@@ -137,13 +137,33 @@ const DEFAULT_SETTINGS: GameSettings = {
   showPassVectorLines: true,
   autoShowWeekToast: true,
   difficulty: 'REALISTIC_2015',
-  fmDirectorMode: 'AUTO_KEY_3D',
+  displayModeVersion: 2,
+  enableOptional3D: false,
+  enableTitle3DBackground: false,
+  fmDirectorMode: 'FULL_2D',
   preferred3DCamera: '3D_BROADCAST',
   stadiumArch3D: 'ROYAL_CATHEDRAL',
   turfPattern3D: 'CLASSIC_STRIPES',
   lightingMode3D: 'NIGHT_FLOODLIGHTS',
   autoGoalReplay3D: true,
 };
+
+function normalizeDisplaySettings(
+  raw?: Partial<GameSettings> | null
+): GameSettings {
+  const merged: GameSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(raw || {}),
+  };
+  const isLegacyDisplayMode = (raw?.displayModeVersion ?? 1) < 2;
+  if (isLegacyDisplayMode || raw?.enableOptional3D !== true) {
+    merged.enableOptional3D = false;
+    merged.enableTitle3DBackground = false;
+    merged.fmDirectorMode = 'FULL_2D';
+  }
+  merged.displayModeVersion = 2;
+  return merged;
+}
 
 export default function App() {
   const isAutostart = useMemo(() => {
@@ -185,7 +205,15 @@ export default function App() {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY_SETTINGS);
       if (saved) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
+        const parsed = JSON.parse(saved);
+        const normalized = normalizeDisplaySettings(parsed);
+        if ((parsed?.displayModeVersion ?? 1) < 2) {
+          saveMatch3DPreferences({
+            enableOptional3D: false,
+            fmDirectorMode: 'FULL_2D',
+          });
+        }
+        return normalized;
       }
     } catch {
       // ignore storage read errors
@@ -355,7 +383,28 @@ export default function App() {
 
   const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
     setSettings((prev) => {
-      const next = { ...prev, ...patch };
+      const next: GameSettings = {
+        ...prev,
+        ...patch,
+        displayModeVersion: 2,
+      };
+      if (
+        patch.fmDirectorMode === 'AUTO_KEY_3D' ||
+        patch.fmDirectorMode === 'AUTO_EXTENDED_3D' ||
+        patch.fmDirectorMode === 'FULL_3D'
+      ) {
+        next.enableOptional3D = true;
+      } else if (patch.fmDirectorMode === 'FULL_2D') {
+        next.enableOptional3D = false;
+      } else if (patch.enableOptional3D === false) {
+        next.fmDirectorMode = 'FULL_2D';
+      } else if (
+        patch.enableOptional3D === true &&
+        (!next.fmDirectorMode || next.fmDirectorMode === 'FULL_2D')
+      ) {
+        next.fmDirectorMode = 'AUTO_KEY_3D';
+      }
+
       if (typeof patch.muted === 'boolean') {
         soundEngine.setMuted(patch.muted);
       }
@@ -372,6 +421,7 @@ export default function App() {
         soundEngine.setVoiceCommentaryEnabled(patch.voiceCommentary);
       }
       if (
+        typeof patch.enableOptional3D === 'boolean' ||
         patch.fmDirectorMode ||
         patch.preferred3DCamera ||
         patch.stadiumArch3D ||
@@ -380,8 +430,11 @@ export default function App() {
         typeof patch.autoGoalReplay3D === 'boolean'
       ) {
         saveMatch3DPreferences({
-          ...(patch.fmDirectorMode
-            ? { fmDirectorMode: patch.fmDirectorMode }
+          ...(typeof next.enableOptional3D === 'boolean'
+            ? { enableOptional3D: next.enableOptional3D }
+            : {}),
+          ...(next.fmDirectorMode
+            ? { fmDirectorMode: next.fmDirectorMode }
             : {}),
           ...(patch.preferred3DCamera
             ? { preferred3DCamera: patch.preferred3DCamera }
@@ -468,7 +521,8 @@ export default function App() {
       setWorldCup(cs.worldCup);
       setCareerArchive(cs.careerArchive);
       setLastReadInboxWeek(cs.lastReadInboxWeek);
-      setSettings(cs.settings);
+      const normalizedLoadedSettings = normalizeDisplaySettings(cs.settings);
+      setSettings(normalizedLoadedSettings);
       setTransferLog(Array.isArray(cs.transferLog) ? cs.transferLog : []);
       setShortlistPlayerIds(
         Array.isArray(cs.shortlistPlayerIds) ? cs.shortlistPlayerIds : []
@@ -479,11 +533,17 @@ export default function App() {
       try {
         window.localStorage.setItem(
           STORAGE_KEY_SETTINGS,
-          JSON.stringify(cs.settings)
+          JSON.stringify(normalizedLoadedSettings)
         );
       } catch {
         // ignore storage quota errors
       }
+      saveMatch3DPreferences({
+        enableOptional3D: Boolean(normalizedLoadedSettings.enableOptional3D),
+        fmDirectorMode: normalizedLoadedSettings.enableOptional3D
+          ? normalizedLoadedSettings.fmDirectorMode || 'AUTO_KEY_3D'
+          : 'FULL_2D',
+      });
       setAutoDrawModal(null);
       setShowSaveLoadModal(false);
       setConfirmStartFreshCareer(false);
@@ -1997,10 +2057,70 @@ export default function App() {
 
     return (
       <main className="relative w-full h-[100dvh] overflow-y-auto overflow-x-hidden bg-[#060B14] select-none flex items-start sm:items-center justify-center p-2.5 sm:p-4">
-        <TitleStadium3D
-          primaryColor={userClub.primaryColor}
-          secondaryColor={userClub.secondaryColor}
-        />
+        {settings.enableTitle3DBackground ? (
+          <TitleStadium3D
+            primaryColor={userClub.primaryColor}
+            secondaryColor={userClub.secondaryColor}
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 pointer-events-none overflow-hidden"
+            style={{
+              background: `radial-gradient(ellipse 85% 55% at 50% 18%, ${userClub.primaryColor}26 0%, rgba(16,185,129,0.08) 42%, rgba(6,11,20,0.98) 85%)`,
+            }}
+          >
+            <svg
+              className="absolute inset-0 w-full h-full opacity-[0.07]"
+              viewBox="0 0 1200 800"
+              preserveAspectRatio="xMidYMid slice"
+            >
+              <rect
+                x="140"
+                y="90"
+                width="920"
+                height="620"
+                fill="none"
+                stroke="#34d399"
+                strokeWidth="3"
+              />
+              <line
+                x1="600"
+                y1="90"
+                x2="600"
+                y2="710"
+                stroke="#34d399"
+                strokeWidth="2.5"
+              />
+              <circle
+                cx="600"
+                cy="400"
+                r="95"
+                fill="none"
+                stroke="#34d399"
+                strokeWidth="2.5"
+              />
+              <rect
+                x="140"
+                y="230"
+                width="145"
+                height="340"
+                fill="none"
+                stroke="#34d399"
+                strokeWidth="2"
+              />
+              <rect
+                x="915"
+                y="230"
+                width="145"
+                height="340"
+                fill="none"
+                stroke="#34d399"
+                strokeWidth="2"
+              />
+            </svg>
+          </div>
+        )}
 
         {/* Smooth Radial Vignette so 3D Stadium shines behind the centered glass card */}
         <div
@@ -2387,7 +2507,11 @@ export default function App() {
                 className="w-full min-h-[48px] py-3 px-3 rounded-xl bg-gradient-to-r from-emerald-500/25 via-teal-500/20 to-amber-500/20 hover:from-emerald-500/35 hover:to-amber-500/30 border border-emerald-400/55 text-emerald-200 font-display text-sm sm:text-base font-bold tracking-wide transition-all cursor-pointer flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(16,185,129,0.16)]"
               >
                 <span aria-hidden="true">✨</span>
-                <span>BUAT PEMAIN CUSTOM (STUDIO 3D)</span>
+                <span>
+                  {settings.enableOptional3D
+                    ? 'BUAT PEMAIN CUSTOM (STUDIO 3D)'
+                    : 'BUAT PEMAIN CUSTOM'}
+                </span>
                 {customPlayers.length > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-400/25 border border-emerald-300/40 text-emerald-100 text-[11px] font-bold">
                     {customPlayers.length}
@@ -2464,6 +2588,7 @@ export default function App() {
       <>
         <CreateCustomPlayerView
           isStandalone
+          enableOptional3D={Boolean(settings.enableOptional3D)}
           onBackToTitle={() => setShellState('title')}
           clubs={clubs}
           userClubId={userClubId}
@@ -2604,9 +2729,9 @@ export default function App() {
     },
     {
       id: 'TV_STUDIO',
-      label: 'Studio TV 3D',
+      label: settings.enableOptional3D ? 'Studio TV 3D' : 'Studio TV',
       group: 'COMPETITION',
-      badge: '3D',
+      badge: settings.enableOptional3D ? '3D' : 'TV',
       iconPath:
         'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z',
     },
@@ -2614,7 +2739,12 @@ export default function App() {
       id: 'CREATE_PLAYER',
       label: 'Buat Pemain Custom',
       group: 'SYSTEM',
-      badge: customPlayers.length > 0 ? `${customPlayers.length}` : '3D',
+      badge:
+        customPlayers.length > 0
+          ? `${customPlayers.length}`
+          : settings.enableOptional3D
+          ? '3D'
+          : 'BARU',
       iconPath:
         'M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
     },
@@ -3231,6 +3361,7 @@ export default function App() {
               clubs={clubs}
               userClubId={userClubId}
               fixtures={syncedFixtures}
+              enableOptional3D={Boolean(settings.enableOptional3D)}
             />
           )}
 
@@ -3260,6 +3391,7 @@ export default function App() {
               clubs={clubs}
               userClubId={userClubId}
               currentSeasonWeek={currentCalendarWeek.week}
+              enableOptional3D={Boolean(settings.enableOptional3D)}
             />
           </div>
 
@@ -3273,6 +3405,7 @@ export default function App() {
               userClubId={userClubId}
               seasonLabel={activeSeasonLabel}
               initialLeagueId={quickLeagueId}
+              enableOptional3D={Boolean(settings.enableOptional3D)}
               onSimulateNextWeek={handleAdvanceToNextWeek}
               canSimulateMore={canSimulateMore}
               onApplyUclGroupDraw={handleApplyUclGroupDraw}
@@ -3286,11 +3419,13 @@ export default function App() {
               fixtures={syncedFixtures}
               archive={careerArchive}
               userClubId={userClubId}
+              enableOptional3D={Boolean(settings.enableOptional3D)}
             />
           )}
 
           {activeTab === 'CREATE_PLAYER' && (
             <CreateCustomPlayerView
+              enableOptional3D={Boolean(settings.enableOptional3D)}
               clubs={clubs}
               userClubId={userClubId}
               customPlayers={customPlayers}
@@ -3328,7 +3463,9 @@ export default function App() {
             <Suspense
               fallback={
                 <div className="w-full h-full bg-[#050A14] flex items-center justify-center text-xs font-mono text-sky-300">
-                  Menyiapkan Studio TV Olahraga 3D...
+                  {settings.enableOptional3D
+                    ? 'Menyiapkan Studio TV Olahraga 3D...'
+                    : 'Menyiapkan Studio TV Olahraga...'}
                 </div>
               }
             >
@@ -3415,7 +3552,7 @@ export default function App() {
                 }`}
               >
                 <span>📺</span>
-                <span>Studio TV 3D</span>
+                <span>{settings.enableOptional3D ? 'Studio TV 3D' : 'Studio TV'}</span>
               </button>
 
               <button
@@ -3884,6 +4021,7 @@ export default function App() {
             fixture={targetFix}
             homeClub={hc}
             awayClub={ac}
+            enableOptional3D={Boolean(settings.enableOptional3D)}
             onClose={() => setAppReplayFixtureId(null)}
           />
         );

@@ -80,6 +80,14 @@ import {
   loadMatch3DPreferences,
   saveMatch3DPreferences,
 } from '../game/match3dEngine';
+import {
+  AssistantAdviceItem,
+  TimelineHighlightFilter,
+  computeAssistantMatchAdvice,
+  computeExcitingMatchMetrics,
+  computeLiveWinProbability,
+  filterMatchTimelineEvents,
+} from '../game/matchAdvisor';
 
 interface MatchPitch2DProps {
   fixture: Fixture;
@@ -164,7 +172,12 @@ export interface ShotMapRecord {
   xg?: number;
 }
 
-type SidePanelTab = 'MATCH_STATS' | 'OTHER_MATCHES' | 'LINEUPS' | 'LIVE_TABLE';
+type SidePanelTab =
+  | 'MATCH_STATS'
+  | 'ASSISTANT'
+  | 'OTHER_MATCHES'
+  | 'LINEUPS'
+  | 'LIVE_TABLE';
 type WeatherAtmosphere = 'DAY_SUNNY' | 'UCL_NIGHT' | 'RAINY_STORM' | 'SNOW_WINTER';
 export type AttackFocusZone =
   | 'LEFT'
@@ -419,6 +432,8 @@ export function MatchPitch2D({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [simSpeed, setSimSpeed] = useState<1 | 2 | 4>(settings.defaultSimSpeed);
   const [sideTab, setSideTab] = useState<SidePanelTab>('MATCH_STATS');
+  const [timelineFilter, setTimelineFilter] =
+    useState<TimelineHighlightFilter>('ALL');
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [inspectedOtherFixtureId, setInspectedOtherFixtureId] = useState<
     string | null
@@ -442,7 +457,13 @@ export function MatchPitch2D({
   const [voiceOn, setVoiceOn] = useState<boolean>(
     settings.voiceCommentary !== false
   );
-  const [keyHighlightsMode, setKeyHighlightsMode] = useState<boolean>(true);
+  const [keyHighlightsMode, setKeyHighlightsMode] = useState<boolean>(() => {
+    const mode =
+      settings.enableOptional3D === false
+        ? 'FULL_2D'
+        : settings.fmDirectorMode || loadMatch3DPreferences().fmDirectorMode;
+    return mode === 'AUTO_KEY_3D' || mode === 'AUTO_EXTENDED_3D';
+  });
   const [showHeatmapOverlay, setShowHeatmapOverlay] = useState<boolean>(false);
   const [showPassingMapOverlay, setShowPassingMapOverlay] =
     useState<boolean>(false);
@@ -487,11 +508,16 @@ export function MatchPitch2D({
   );
   const [shotMapList, setShotMapList] = useState<ShotMapRecord[]>([]);
 
-  // Unified 2D Classic <-> 3D Stadium Camera & FM Highlight Director State (Persisted across matches & modes)
+  // Unified 2D Classic <-> 3D Stadium Camera & FM Highlight Director State (Default 2D, 3D Optional)
   const initial3DPrefs = useMemo(
     () =>
       loadMatch3DPreferences({
-        ...(settings.fmDirectorMode
+        ...(typeof settings.enableOptional3D === 'boolean'
+          ? { enableOptional3D: settings.enableOptional3D }
+          : {}),
+        ...(settings.enableOptional3D === false
+          ? { fmDirectorMode: 'FULL_2D' }
+          : settings.fmDirectorMode
           ? { fmDirectorMode: settings.fmDirectorMode }
           : {}),
         ...(settings.preferred3DCamera
@@ -510,20 +536,29 @@ export function MatchPitch2D({
     []
   );
 
+  const optional3DEnabled = Boolean(settings.enableOptional3D);
+  const [webgl3DFailed, setWebgl3DFailed] = useState<boolean>(false);
+  const optional3DEnabledRef = useRef<boolean>(optional3DEnabled);
+  optional3DEnabledRef.current = optional3DEnabled;
+  const webgl3DFailedRef = useRef<boolean>(webgl3DFailed);
+  webgl3DFailedRef.current = webgl3DFailed;
+
   const [fmDirectorMode, setFmDirectorMode] =
-    useState<FMHighlightDirectorMode>(initial3DPrefs.fmDirectorMode);
+    useState<FMHighlightDirectorMode>(
+      optional3DEnabled ? initial3DPrefs.fmDirectorMode : 'FULL_2D'
+    );
   const [preferred3DCamera, setPreferred3DCamera] = useState<
     Exclude<Camera3DPreset, '2D_CLASSIC'>
   >(initial3DPrefs.preferred3DCamera);
   const [camera3DPreset, setCamera3DPreset] = useState<Camera3DPreset>(() =>
-    initial3DPrefs.fmDirectorMode === 'FULL_3D'
+    optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
       ? initial3DPrefs.preferred3DCamera
       : '2D_CLASSIC'
   );
   const [fmHighlightReasonLabel, setFmHighlightReasonLabel] = useState<
     string | null
   >(() =>
-    initial3DPrefs.fmDirectorMode === 'FULL_3D'
+    optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
       ? '🏟️ FULL MATCH 3D STADIUM'
       : null
   );
@@ -535,34 +570,37 @@ export function MatchPitch2D({
     lastActiveCam: Camera3DPreset;
     lastReason: string | null;
   }>({
-    mode: initial3DPrefs.fmDirectorMode,
+    mode: optional3DEnabled ? initial3DPrefs.fmDirectorMode : 'FULL_2D',
     preferredCam: initial3DPrefs.preferred3DCamera,
     lastActiveCam:
-      initial3DPrefs.fmDirectorMode === 'FULL_3D'
+      optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
         ? initial3DPrefs.preferred3DCamera
         : '2D_CLASSIC',
     lastReason:
-      initial3DPrefs.fmDirectorMode === 'FULL_3D'
+      optional3DEnabled && initial3DPrefs.fmDirectorMode === 'FULL_3D'
         ? '🏟️ FULL MATCH 3D STADIUM'
         : null,
   });
-  fmDirectorStateRef.current.mode = fmDirectorMode;
+  fmDirectorStateRef.current.mode =
+    optional3DEnabled && !webgl3DFailed ? fmDirectorMode : 'FULL_2D';
   fmDirectorStateRef.current.preferredCam = preferred3DCamera;
 
   const handleSelectFmDirectorMode = (nextMode: FMHighlightDirectorMode) => {
-    setFmDirectorMode(nextMode);
-    fmDirectorStateRef.current.mode = nextMode;
-    saveMatch3DPreferences({ fmDirectorMode: nextMode });
+    const resolvedMode: FMHighlightDirectorMode =
+      !optional3DEnabled || webgl3DFailed ? 'FULL_2D' : nextMode;
+    setFmDirectorMode(resolvedMode);
+    fmDirectorStateRef.current.mode = resolvedMode;
+    saveMatch3DPreferences({ fmDirectorMode: resolvedMode });
     setKeyHighlightsMode(
-      nextMode === 'AUTO_KEY_3D' || nextMode === 'AUTO_EXTENDED_3D'
+      resolvedMode === 'AUTO_KEY_3D' || resolvedMode === 'AUTO_EXTENDED_3D'
     );
-    if (nextMode === 'FULL_3D') {
+    if (resolvedMode === 'FULL_3D') {
       const cam = fmDirectorStateRef.current.preferredCam;
       fmDirectorStateRef.current.lastActiveCam = cam;
       fmDirectorStateRef.current.lastReason = '🏟️ FULL MATCH 3D STADIUM';
       setCamera3DPreset(cam);
       setFmHighlightReasonLabel('🏟️ FULL MATCH 3D STADIUM');
-    } else if (nextMode === 'FULL_2D') {
+    } else if (resolvedMode === 'FULL_2D') {
       fmHangoverTimerRef.current = 0;
       fmDirectorStateRef.current.lastActiveCam = '2D_CLASSIC';
       fmDirectorStateRef.current.lastReason = null;
@@ -600,10 +638,14 @@ export function MatchPitch2D({
       setPreferred3DCamera(settings.preferred3DCamera);
       fmDirectorStateRef.current.preferredCam = settings.preferred3DCamera;
     }
-    if (settings.fmDirectorMode) {
+    if (!settings.enableOptional3D) {
+      setWebgl3DFailed(false);
+      handleSelectFmDirectorMode('FULL_2D');
+    } else if (settings.fmDirectorMode) {
       handleSelectFmDirectorMode(settings.fmDirectorMode);
     }
   }, [
+    settings.enableOptional3D,
     settings.stadiumArch3D,
     settings.turfPattern3D,
     settings.lightingMode3D,
@@ -8541,48 +8583,65 @@ export function MatchPitch2D({
         (curFix.played || simMinuteFloat >= 90) &&
         matchState.homeGoals !== matchState.awayGoals;
 
-      // Evaluate FM Automatic 2D <-> 3D Highlight Director every frame
-      const maxMinEval = matchState.extraTimeTriggered ? 120 : 90;
-      const fmEval = evaluateFMHighlightDirector({
-        directorMode: fmDirectorStateRef.current.mode,
-        preferred3DCamera: fmDirectorStateRef.current.preferredCam,
-        isMatchActive:
-          activePlay &&
-          simMinuteFloat < maxMinEval &&
-          !matchState.finishedTriggered,
-        ballNormX: ball.x,
-        ballNormY: ball.y,
-        shotActive: ball.shotActive,
-        goalCelebrationTimer: ball.goalResetTimer,
-        setPieceActive: setPiece.active,
-        setPieceKind: setPiece.kind,
-        varActive:
-          manual3DTriggersRef.current.varTimer > 0 ||
-          (varBannerTimer > 0 && ball.goalResetTimer <= 0),
-        walkoutTimer: Math.max(
-          walkoutTimer * 4.5,
-          manual3DTriggersRef.current.walkoutTimer
-        ),
-        trophyCeremonyActive:
-          manual3DTriggersRef.current.trophyActive || autoTrophyOnFinalEnd,
-        penaltyShootoutActive: matchState.penaltyShootout.active,
-        cardOrSubActive:
-          (callout.timer > 0 &&
-            (callout.text.includes('KARTU') ||
-              callout.text.includes('PENALTI'))) ||
-          officials.fourthBoard.timer > 0,
-        prevHangoverTimer: fmHangoverTimerRef.current,
-        dt,
-      });
-      fmHangoverTimerRef.current = fmEval.nextHangoverTimer;
-      fmTempoMultRef.current = fmEval.tempoMultiplier;
-      if (fmEval.activeCameraPreset !== fmDirectorStateRef.current.lastActiveCam) {
-        fmDirectorStateRef.current.lastActiveCam = fmEval.activeCameraPreset;
-        setCamera3DPreset(fmEval.activeCameraPreset);
-      }
-      if (fmEval.highlightReasonLabel !== fmDirectorStateRef.current.lastReason) {
-        fmDirectorStateRef.current.lastReason = fmEval.highlightReasonLabel;
-        setFmHighlightReasonLabel(fmEval.highlightReasonLabel);
+      // Evaluate FM Automatic 2D <-> 3D Highlight Director every frame ONLY when optional 3D is active and WebGL is healthy
+      if (
+        !optional3DEnabledRef.current ||
+        webgl3DFailedRef.current ||
+        fmDirectorStateRef.current.mode === 'FULL_2D'
+      ) {
+        fmHangoverTimerRef.current = 0;
+        fmTempoMultRef.current = 1.0;
+        if (fmDirectorStateRef.current.lastActiveCam !== '2D_CLASSIC') {
+          fmDirectorStateRef.current.lastActiveCam = '2D_CLASSIC';
+          setCamera3DPreset('2D_CLASSIC');
+        }
+        if (fmDirectorStateRef.current.lastReason !== null) {
+          fmDirectorStateRef.current.lastReason = null;
+          setFmHighlightReasonLabel(null);
+        }
+      } else {
+        const maxMinEval = matchState.extraTimeTriggered ? 120 : 90;
+        const fmEval = evaluateFMHighlightDirector({
+          directorMode: fmDirectorStateRef.current.mode,
+          preferred3DCamera: fmDirectorStateRef.current.preferredCam,
+          isMatchActive:
+            activePlay &&
+            simMinuteFloat < maxMinEval &&
+            !matchState.finishedTriggered,
+          ballNormX: ball.x,
+          ballNormY: ball.y,
+          shotActive: ball.shotActive,
+          goalCelebrationTimer: ball.goalResetTimer,
+          setPieceActive: setPiece.active,
+          setPieceKind: setPiece.kind,
+          varActive:
+            manual3DTriggersRef.current.varTimer > 0 ||
+            (varBannerTimer > 0 && ball.goalResetTimer <= 0),
+          walkoutTimer: Math.max(
+            walkoutTimer * 4.5,
+            manual3DTriggersRef.current.walkoutTimer
+          ),
+          trophyCeremonyActive:
+            manual3DTriggersRef.current.trophyActive || autoTrophyOnFinalEnd,
+          penaltyShootoutActive: matchState.penaltyShootout.active,
+          cardOrSubActive:
+            (callout.timer > 0 &&
+              (callout.text.includes('KARTU') ||
+                callout.text.includes('PENALTI'))) ||
+            officials.fourthBoard.timer > 0,
+          prevHangoverTimer: fmHangoverTimerRef.current,
+          dt,
+        });
+        fmHangoverTimerRef.current = fmEval.nextHangoverTimer;
+        fmTempoMultRef.current = fmEval.tempoMultiplier;
+        if (fmEval.activeCameraPreset !== fmDirectorStateRef.current.lastActiveCam) {
+          fmDirectorStateRef.current.lastActiveCam = fmEval.activeCameraPreset;
+          setCamera3DPreset(fmEval.activeCameraPreset);
+        }
+        if (fmEval.highlightReasonLabel !== fmDirectorStateRef.current.lastReason) {
+          fmDirectorStateRef.current.lastReason = fmEval.highlightReasonLabel;
+          setFmHighlightReasonLabel(fmEval.highlightReasonLabel);
+        }
       }
 
       live3DSnapshotRef.current = {
@@ -9116,6 +9175,148 @@ export function MatchPitch2D({
         (liveStats.awayShots * 0.11 + liveStats.awayShotsOT * 0.16).toFixed(2)
       );
 
+  const userIsHomeSide = userClub.id === homeClub.id;
+  const liveWinProb = useMemo(
+    () =>
+      computeLiveWinProbability({
+        minute: matchMinute,
+        played: fixture.played,
+        homeGoals: score.home,
+        awayGoals: score.away,
+        homeXg: homeXgEst,
+        awayXg: awayXgEst,
+        homePossession: liveStats.homePoss,
+        homeStrength: homeStrength.overall,
+        awayStrength: awayStrength.overall,
+      }),
+    [
+      matchMinute,
+      fixture.played,
+      score.home,
+      score.away,
+      homeXgEst,
+      awayXgEst,
+      liveStats.homePoss,
+      homeStrength.overall,
+      awayStrength.overall,
+    ]
+  );
+
+  const assistantAdvice = useMemo(
+    () =>
+      computeAssistantMatchAdvice({
+        minute: matchMinute,
+        played: fixture.played,
+        userIsHome: userIsHomeSide,
+        userGoals: userIsHomeSide ? score.home : score.away,
+        oppGoals: userIsHomeSide ? score.away : score.home,
+        userPossession: userIsHomeSide ? liveStats.homePoss : awayPoss,
+        userXg: userIsHomeSide ? homeXgEst : awayXgEst,
+        oppXg: userIsHomeSide ? awayXgEst : homeXgEst,
+        userShots: userIsHomeSide ? liveStats.homeShots : liveStats.awayShots,
+        userShotsOnTarget: userIsHomeSide
+          ? liveStats.homeShotsOT
+          : liveStats.awayShotsOT,
+        userYellowCards: userIsHomeSide
+          ? liveStats.homeYellowCards
+          : liveStats.awayYellowCards,
+        userSubsUsed: userIsHomeSide ? subCounts.home : subCounts.away,
+        userTactics: userClub.tactics,
+        oppTactics: npcTacticalPlan.tactics,
+        userLineup: userIsHomeSide ? liveLineups.home : liveLineups.away,
+      }),
+    [
+      matchMinute,
+      fixture.played,
+      userIsHomeSide,
+      score.home,
+      score.away,
+      liveStats.homePoss,
+      awayPoss,
+      homeXgEst,
+      awayXgEst,
+      liveStats.homeShots,
+      liveStats.awayShots,
+      liveStats.homeShotsOT,
+      liveStats.awayShotsOT,
+      liveStats.homeYellowCards,
+      liveStats.awayYellowCards,
+      subCounts.home,
+      subCounts.away,
+      userClub.tactics,
+      npcTacticalPlan.tactics,
+      liveLineups.home,
+      liveLineups.away,
+    ]
+  );
+
+  const excitingMetrics = useMemo(
+    () =>
+      computeExcitingMatchMetrics({
+        homeGoals: score.home,
+        awayGoals: score.away,
+        homeShots: liveStats.homeShots,
+        awayShots: liveStats.awayShots,
+        homeShotsOT: liveStats.homeShotsOT,
+        awayShotsOT: liveStats.awayShotsOT,
+        homeTackles: liveStats.homeTackles,
+        awayTackles: liveStats.awayTackles,
+        homeDribbles: liveStats.homeDribbles,
+        awayDribbles: liveStats.awayDribbles,
+        homeLineup: liveLineups.home,
+        awayLineup: liveLineups.away,
+        liveRatings,
+        livePlayerStats,
+      }),
+    [
+      score.home,
+      score.away,
+      liveStats.homeShots,
+      liveStats.awayShots,
+      liveStats.homeShotsOT,
+      liveStats.awayShotsOT,
+      liveStats.homeTackles,
+      liveStats.awayTackles,
+      liveStats.homeDribbles,
+      liveStats.awayDribbles,
+      liveLineups.home,
+      liveLineups.away,
+      liveRatings,
+      livePlayerStats,
+    ]
+  );
+
+  const filteredTimelineEvents = useMemo(
+    () => filterMatchTimelineEvents(liveEvents, timelineFilter),
+    [liveEvents, timelineFilter]
+  );
+
+  const handleApplyAssistantAdvice = (item: AssistantAdviceItem) => {
+    soundEngine.playUiClick(1.1);
+    if (item.openSubModal) {
+      setSelectedSubOutId(null);
+      setSubModalOpen(true);
+      return;
+    }
+    if (item.tacticsPatch) {
+      if (item.tacticsPatch.attackFocus) {
+        setAttackFocus(item.tacticsPatch.attackFocus);
+      }
+      onUpdateUserTactics(item.tacticsPatch);
+      tacticalSignalRef.current = {
+        text: `SARAN ASISTEN: ${item.actionLabel.toUpperCase()}`,
+        color: '#34D399',
+      };
+      setBannerText(
+        `💡 Asisten [${userClub.shortName}]: ${item.actionLabel} diterapkan (${item.title})`
+      );
+      return;
+    }
+    if (fixture.played) {
+      onAdvanceToNextWeek();
+    }
+  };
+
   const isUclMatch = fixture.competition.startsWith('UCL');
   const isWorldCupMatch = fixture.competition.startsWith('INTL_');
   const isDomesticCupMatch = fixture.competition === 'DOMESTIC_CUP';
@@ -9595,10 +9796,10 @@ export function MatchPitch2D({
             className={
               isRotatedPortrait
                 ? 'flex items-center gap-1 shrink-0'
-                : 'grid grid-cols-4 md:flex items-center gap-1 sm:gap-1.5 w-full md:w-auto'
+                : 'flex flex-wrap md:flex-nowrap items-center justify-end gap-1 sm:gap-1.5 w-full md:w-auto'
             }
           >
-            {!fixture.played && (
+            {!fixture.played && optional3DEnabled && (
               <button
                 type="button"
                 data-testid="btn-toggle-key-highlights"
@@ -9606,10 +9807,10 @@ export function MatchPitch2D({
                 onClick={() => {
                   soundEngine.playUiClick();
                   const order: FMHighlightDirectorMode[] = [
+                    'FULL_2D',
                     'AUTO_KEY_3D',
                     'AUTO_EXTENDED_3D',
                     'FULL_3D',
-                    'FULL_2D',
                   ];
                   const nextIdx =
                     (order.indexOf(fmDirectorMode) + 1) % order.length;
@@ -9689,33 +9890,35 @@ export function MatchPitch2D({
               </button>
             )}
 
-            <button
-              type="button"
-              data-testid="btn-toggle-2d-3d-view"
-              title="Ganti Kamera Lapangan: 2D Taktis Klasik <-> 3D Stadion Penuh (TV Broadcast / Dynamic / Behind Goal)"
-              onClick={() => {
-                soundEngine.playUiClick();
-                if (camera3DPreset !== '2D_CLASSIC') {
-                  handleSelectFmDirectorMode('FULL_2D');
-                } else {
-                  handleSelectFmDirectorMode('FULL_3D');
-                }
-              }}
-              className={`min-h-[32px] px-1.5 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold border transition-colors whitespace-nowrap shrink-0 cursor-pointer text-center truncate ${
-                camera3DPreset !== '2D_CLASSIC'
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-lg'
-                  : 'bg-sky-500/20 border-sky-400/60 text-sky-200 hover:bg-sky-500/30'
-              }`}
-            >
-              <span className="sm:hidden">
-                {camera3DPreset !== '2D_CLASSIC' ? '📋 2D' : '🎥 3D'}
-              </span>
-              <span className="hidden sm:inline">
-                {camera3DPreset !== '2D_CLASSIC'
-                  ? '📋 Ke Kamera 2D'
-                  : '🎥 Mode 3D Stadion'}
-              </span>
-            </button>
+            {optional3DEnabled && !webgl3DFailed && (
+              <button
+                type="button"
+                data-testid="btn-toggle-2d-3d-view"
+                title="Ganti Kamera Lapangan: 2D Taktis Klasik <-> 3D Stadion Penuh (TV Broadcast / Dynamic / Behind Goal)"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  if (camera3DPreset !== '2D_CLASSIC') {
+                    handleSelectFmDirectorMode('FULL_2D');
+                  } else {
+                    handleSelectFmDirectorMode('FULL_3D');
+                  }
+                }}
+                className={`min-h-[32px] px-1.5 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold border transition-colors whitespace-nowrap shrink-0 cursor-pointer text-center truncate ${
+                  camera3DPreset !== '2D_CLASSIC'
+                    ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-lg'
+                    : 'bg-sky-500/20 border-sky-400/60 text-sky-200 hover:bg-sky-500/30'
+                }`}
+              >
+                <span className="sm:hidden">
+                  {camera3DPreset !== '2D_CLASSIC' ? '📋 2D' : '🎥 3D'}
+                </span>
+                <span className="hidden sm:inline">
+                  {camera3DPreset !== '2D_CLASSIC'
+                    ? '📋 Ke Kamera 2D'
+                    : '🎥 Mode 3D Stadion'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -9763,92 +9966,103 @@ export function MatchPitch2D({
                 : 'relative h-[300px] sm:h-[370px] landscape:h-[clamp(260px,70dvh,540px)] lg:h-auto lg:flex-1 lg:min-h-[340px] bg-[#06101E] border border-slate-800/80 rounded-xl overflow-hidden shadow-inner shrink-0'
             }
           >
-            {/* 3D WebGL Stadium & Articulated Biomechanics View (Zero-Lag Keep-Alive!) */}
-            <div
-              className={
-                camera3DPreset !== '2D_CLASSIC'
-                  ? 'absolute inset-0 z-10 opacity-100 pointer-events-auto transition-opacity duration-200'
-                  : 'absolute inset-0 z-0 opacity-0 pointer-events-none'
-              }
-            >
-              <MatchPitch3DCanvas
-                snapshotRef={live3DSnapshotRef}
-                isVisible={camera3DPreset !== '2D_CLASSIC'}
-                cameraPreset={
-                  camera3DPreset === '2D_CLASSIC'
-                    ? preferred3DCamera
-                    : camera3DPreset
+            {/* 3D WebGL Stadium View — Mounted ONLY when optional 3D is active AND WebGL is healthy */}
+            {optional3DEnabled && !webgl3DFailed && fmDirectorMode !== 'FULL_2D' && (
+              <div
+                className={
+                  camera3DPreset !== '2D_CLASSIC'
+                    ? 'absolute inset-0 z-10 opacity-100 pointer-events-auto transition-opacity duration-200'
+                    : 'absolute inset-0 z-0 opacity-0 pointer-events-none'
                 }
-                onChangeCameraPreset={(preset) => {
-                  soundEngine.playUiClick();
-                  if (preset === '2D_CLASSIC') {
+              >
+                <MatchPitch3DCanvas
+                  snapshotRef={live3DSnapshotRef}
+                  isVisible={camera3DPreset !== '2D_CLASSIC'}
+                  onWebGLUnavailable={() => {
+                    setWebgl3DFailed(true);
                     handleSelectFmDirectorMode('FULL_2D');
-                  } else {
-                    setPreferred3DCamera(preset);
-                    saveMatch3DPreferences({ preferred3DCamera: preset });
-                    fmDirectorStateRef.current.preferredCam = preset;
-                    fmDirectorStateRef.current.lastActiveCam = preset;
-                    setCamera3DPreset(preset);
+                  }}
+                  cameraPreset={
+                    camera3DPreset === '2D_CLASSIC'
+                      ? preferred3DCamera
+                      : camera3DPreset
                   }
-                }}
-                stadiumArch={stadiumArch3D}
-                onChangeStadiumArch={(arch) => {
-                  soundEngine.playUiClick();
-                  setStadiumArch3D(arch);
-                  saveMatch3DPreferences({ stadiumArch: arch });
-                }}
-                turfPattern={turfPattern3D}
-                onChangeTurfPattern={(pat) => {
-                  soundEngine.playUiClick();
-                  setTurfPattern3D(pat);
-                  saveMatch3DPreferences({ turfPattern: pat });
-                }}
-                lightingMode={lightingMode3D}
-                onChangeLightingMode={(light) => {
-                  soundEngine.playUiClick();
-                  setLightingMode3D(light);
-                  saveMatch3DPreferences({ lightingMode: light });
-                }}
-                onTriggerWalkout={() => {
-                  soundEngine.playUiClick();
-                  manual3DTriggersRef.current.trophyActive = false;
-                  manual3DTriggersRef.current.varTimer = 0;
-                  manual3DTriggersRef.current.walkoutTimer = 6.5;
-                }}
-                onTriggerVarCheck={() => {
-                  soundEngine.playWhistle(false);
-                  manual3DTriggersRef.current.trophyActive = false;
-                  manual3DTriggersRef.current.walkoutTimer = 0;
-                  manual3DTriggersRef.current.varTimer = 4.5;
-                }}
-                onTriggerTrophyCeremony={() => {
-                  soundEngine.playGoalFanfare();
-                  manual3DTriggersRef.current.trophyActive =
-                    !manual3DTriggersRef.current.trophyActive;
-                }}
-                showMiniRadar={show3DMiniRadar}
-                onToggleMiniRadar={() =>
-                  setShow3DMiniRadar((prev) => {
-                    const next = !prev;
-                    saveMatch3DPreferences({ showMiniRadar: next });
-                    return next;
-                  })
-                }
-                fmDirectorMode={fmDirectorMode}
-                onChangeFmDirectorMode={(mode) => {
-                  soundEngine.playUiClick();
-                  handleSelectFmDirectorMode(mode);
-                }}
-                fmHighlightReasonLabel={fmHighlightReasonLabel}
-              />
-            </div>
+                  onChangeCameraPreset={(preset) => {
+                    soundEngine.playUiClick();
+                    if (preset === '2D_CLASSIC') {
+                      handleSelectFmDirectorMode('FULL_2D');
+                    } else {
+                      setPreferred3DCamera(preset);
+                      saveMatch3DPreferences({ preferred3DCamera: preset });
+                      fmDirectorStateRef.current.preferredCam = preset;
+                      fmDirectorStateRef.current.lastActiveCam = preset;
+                      setCamera3DPreset(preset);
+                    }
+                  }}
+                  stadiumArch={stadiumArch3D}
+                  onChangeStadiumArch={(arch) => {
+                    soundEngine.playUiClick();
+                    setStadiumArch3D(arch);
+                    saveMatch3DPreferences({ stadiumArch: arch });
+                  }}
+                  turfPattern={turfPattern3D}
+                  onChangeTurfPattern={(pat) => {
+                    soundEngine.playUiClick();
+                    setTurfPattern3D(pat);
+                    saveMatch3DPreferences({ turfPattern: pat });
+                  }}
+                  lightingMode={lightingMode3D}
+                  onChangeLightingMode={(light) => {
+                    soundEngine.playUiClick();
+                    setLightingMode3D(light);
+                    saveMatch3DPreferences({ lightingMode: light });
+                  }}
+                  onTriggerWalkout={() => {
+                    soundEngine.playUiClick();
+                    manual3DTriggersRef.current.trophyActive = false;
+                    manual3DTriggersRef.current.varTimer = 0;
+                    manual3DTriggersRef.current.walkoutTimer = 6.5;
+                  }}
+                  onTriggerVarCheck={() => {
+                    soundEngine.playWhistle(false);
+                    manual3DTriggersRef.current.trophyActive = false;
+                    manual3DTriggersRef.current.walkoutTimer = 0;
+                    manual3DTriggersRef.current.varTimer = 4.5;
+                  }}
+                  onTriggerTrophyCeremony={() => {
+                    soundEngine.playGoalFanfare();
+                    manual3DTriggersRef.current.trophyActive =
+                      !manual3DTriggersRef.current.trophyActive;
+                  }}
+                  showMiniRadar={show3DMiniRadar}
+                  onToggleMiniRadar={() =>
+                    setShow3DMiniRadar((prev) => {
+                      const next = !prev;
+                      saveMatch3DPreferences({ showMiniRadar: next });
+                      return next;
+                    })
+                  }
+                  fmDirectorMode={fmDirectorMode}
+                  onChangeFmDirectorMode={(mode) => {
+                    soundEngine.playUiClick();
+                    handleSelectFmDirectorMode(mode);
+                  }}
+                  fmHighlightReasonLabel={fmHighlightReasonLabel}
+                />
+              </div>
+            )}
 
-            {/* 2D Canvas (Full Pitch in 2D_CLASSIC mode, or optional compact Tactical Mini-Radar in bottom-left during 3D mode) */}
+            {/* 2D Canvas — NEVER hidden unless optional 3D is enabled, healthy, and active! */}
             <canvas
               ref={canvasRef}
               data-testid="match-pitch-2d"
               className={
-                camera3DPreset === '2D_CLASSIC'
+                !(
+                  optional3DEnabled &&
+                  !webgl3DFailed &&
+                  fmDirectorMode !== 'FULL_2D' &&
+                  camera3DPreset !== '2D_CLASSIC'
+                )
                   ? 'relative z-[5] block w-full h-full cursor-pointer'
                   : show3DMiniRadar
                   ? 'absolute bottom-2 left-2 z-20 w-32 h-20 sm:w-44 sm:h-28 rounded-lg border border-emerald-400/70 shadow-2xl opacity-90 hover:opacity-100 transition-opacity cursor-pointer'
@@ -9856,8 +10070,8 @@ export function MatchPitch2D({
               }
             />
 
-            {/* FM Highlight Director Status & Mode Switcher floating on 2D View (Desktop only — mobile stays 100% unobstructed using top bar) */}
-            {camera3DPreset === '2D_CLASSIC' && (
+            {/* FM Highlight Director Status & Mode Switcher floating on 2D View (Shown ONLY when optional 3D is enabled) */}
+            {optional3DEnabled && !webgl3DFailed && camera3DPreset === '2D_CLASSIC' && (
               <div className="hidden sm:flex absolute bottom-2 right-2 z-20 items-center gap-1 bg-slate-950/92 border border-white/15 px-2 py-1 rounded-md shadow-lg">
                 {(fmDirectorMode === 'AUTO_KEY_3D' ||
                   fmDirectorMode === 'AUTO_EXTENDED_3D') && (
@@ -9900,7 +10114,12 @@ export function MatchPitch2D({
 
             {/* Drama VAR Check Broadcast Overlay Pill (never duplicates 3D VAR review banner!) */}
             {varCheckBanner &&
-              (camera3DPreset === '2D_CLASSIC' ||
+              (!(
+                optional3DEnabled &&
+                !webgl3DFailed &&
+                fmDirectorMode !== 'FULL_2D' &&
+                camera3DPreset !== '2D_CLASSIC'
+              ) ||
                 !live3DSnapshotRef.current.varActive) && (
               <div
                 data-testid="var-check-overlay"
@@ -10728,10 +10947,11 @@ export function MatchPitch2D({
           }
         >
           {/* Inspector Sub-Tabs */}
-          <div className="grid grid-cols-4 gap-1 p-1.5 bg-slate-950 border-b border-slate-800/80 shrink-0">
+          <div className="grid grid-cols-5 gap-1 p-1.5 bg-slate-950 border-b border-slate-800/80 shrink-0">
             {(
               [
                 { id: 'MATCH_STATS', label: 'Statistik' },
+                { id: 'ASSISTANT', label: 'Saran' },
                 { id: 'OTHER_MATCHES', label: 'Laga Lain' },
                 { id: 'LINEUPS', label: 'Rating XI' },
                 { id: 'LIVE_TABLE', label: 'Klasemen' },
@@ -10745,7 +10965,7 @@ export function MatchPitch2D({
                   soundEngine.playUiClick();
                   setSideTab(t.id);
                 }}
-                className={`py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap truncate cursor-pointer ${
+                className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap truncate cursor-pointer ${
                   sideTab === t.id
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white hover:bg-slate-900'
@@ -10862,6 +11082,178 @@ export function MatchPitch2D({
                       {motmEntry.rating.toFixed(1)}
                     </div>
                   </button>
+                )}
+
+                {/* Quick Assistant Suggestion Card inside Statistik */}
+                {assistantAdvice[0] && (
+                  <div
+                    data-testid="quick-assistant-advice-card"
+                    className="p-2.5 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span className="font-mono font-semibold text-emerald-400">
+                        Saran Asisten · {assistantAdvice[0].category}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="btn-open-all-advice"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setSideTab('ASSISTANT');
+                        }}
+                        className="text-slate-400 hover:text-white font-medium cursor-pointer whitespace-nowrap"
+                      >
+                        Semua Saran →
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {assistantAdvice[0].title}
+                        </div>
+                        <div className="text-[11px] text-slate-400 leading-snug line-clamp-2">
+                          {assistantAdvice[0].reason}
+                        </div>
+                      </div>
+                      {(assistantAdvice[0].tacticsPatch ||
+                        assistantAdvice[0].openSubModal) && (
+                        <button
+                          type="button"
+                          data-testid="btn-apply-quick-advice"
+                          onClick={() =>
+                            handleApplyAssistantAdvice(assistantAdvice[0])
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        >
+                          {assistantAdvice[0].actionLabel}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Win Probability Bar */}
+                <div
+                  data-testid="live-win-probability-card"
+                  className="p-2.5 rounded-xl bg-slate-950 border border-slate-800/90 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                    <span className="text-emerald-400 font-bold">
+                      {homeClub.shortName} {liveWinProb.homeWinPct}%
+                    </span>
+                    <span className="text-slate-400 font-sans text-[10px]">
+                      Peluang Menang · Seri {liveWinProb.drawPct}%
+                    </span>
+                    <span className="text-sky-400 font-bold">
+                      {liveWinProb.awayWinPct}% {awayClub.shortName}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full overflow-hidden bg-slate-900 flex">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-300"
+                      style={{ width: `${liveWinProb.homeWinPct}%` }}
+                    />
+                    <div
+                      className="h-full bg-slate-600 transition-all duration-300"
+                      style={{ width: `${liveWinProb.drawPct}%` }}
+                    />
+                    <div
+                      className="h-full bg-sky-500 transition-all duration-300"
+                      style={{ width: `${liveWinProb.awayWinPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Exciting Key Match Efficiency & Intensity Trio */}
+                <div
+                  data-testid="match-efficiency-trio"
+                  className="grid grid-cols-3 gap-1.5 text-center font-mono tabular-nums"
+                >
+                  <div className="p-2 rounded-lg bg-slate-950 border border-slate-800/80">
+                    <div className="text-[10px] font-sans text-slate-400">
+                      Akurasi Tembak
+                    </div>
+                    <div className="text-xs font-bold text-white mt-0.5">
+                      <span className="text-emerald-400">
+                        {excitingMetrics.homeShotAccuracyPct}%
+                      </span>
+                      <span className="text-slate-600 mx-1">/</span>
+                      <span className="text-sky-400">
+                        {excitingMetrics.awayShotAccuracyPct}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-950 border border-slate-800/80">
+                    <div className="text-[10px] font-sans text-slate-400">
+                      Konversi Gol
+                    </div>
+                    <div className="text-xs font-bold text-white mt-0.5">
+                      <span className="text-emerald-400">
+                        {excitingMetrics.homeConversionPct}%
+                      </span>
+                      <span className="text-slate-600 mx-1">/</span>
+                      <span className="text-sky-400">
+                        {excitingMetrics.awayConversionPct}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-950 border border-slate-800/80">
+                    <div className="text-[10px] font-sans text-slate-400">
+                      Duel {excitingMetrics.duelIntensityLabel}
+                    </div>
+                    <div className="text-xs font-bold text-amber-300 mt-0.5">
+                      {excitingMetrics.totalDuels} Aksi
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Top Performers Strip */}
+                {(excitingMetrics.topThreat || excitingMetrics.topPasser) && (
+                  <div
+                    data-testid="live-top-performers-strip"
+                    className="grid grid-cols-2 gap-1.5"
+                  >
+                    {excitingMetrics.topThreat && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setSelectedPlayer(excitingMetrics.topThreat!.player);
+                        }}
+                        className="p-2 rounded-lg bg-slate-950 border border-slate-800/80 hover:border-emerald-500/40 text-left cursor-pointer transition-colors"
+                      >
+                        <div className="text-[10px] text-slate-400">
+                          Ancaman Terbesar
+                        </div>
+                        <div className="text-[11px] font-bold text-white truncate">
+                          {excitingMetrics.topThreat.player.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-amber-300 tabular-nums">
+                          {excitingMetrics.topThreat.valueLabel}
+                        </div>
+                      </button>
+                    )}
+                    {excitingMetrics.topPasser && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setSelectedPlayer(excitingMetrics.topPasser!.player);
+                        }}
+                        className="p-2 rounded-lg bg-slate-950 border border-slate-800/80 hover:border-sky-500/40 text-left cursor-pointer transition-colors"
+                      >
+                        <div className="text-[10px] text-slate-400">
+                          Pengatur Umpan
+                        </div>
+                        <div className="text-[11px] font-bold text-white truncate">
+                          {excitingMetrics.topPasser.player.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-sky-300 tabular-nums">
+                          {excitingMetrics.topPasser.valueLabel}
+                        </div>
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {/* Grafik Momentum Pertandingan (Match Momentum Graph per 5 Menit) */}
@@ -11143,20 +11535,46 @@ export function MatchPitch2D({
                   ))}
                 </div>
 
-                {/* Match Events Feed */}
+                {/* Match Events Feed with Clean Highlight Filter */}
                 <div className="pt-2.5 border-t border-slate-800/80">
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <span className="text-[11px] font-medium text-slate-400">
-                      Linimasa Laga ({liveEvents.length})
+                      Linimasa Laga ({filteredTimelineEvents.length})
                     </span>
+                    <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+                      {(
+                        [
+                          { id: 'ALL', label: 'Semua' },
+                          { id: 'KEY_MOMENTS', label: 'Momen Kunci' },
+                          { id: 'CARDS_SUBS', label: 'Kartu & Ganti' },
+                        ] as const
+                      ).map((flt) => (
+                        <button
+                          key={flt.id}
+                          type="button"
+                          data-testid={`timeline-filter-${flt.id.toLowerCase()}`}
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setTimelineFilter(flt.id);
+                          }}
+                          className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                            timelineFilter === flt.id
+                              ? 'bg-emerald-500 text-slate-950 font-bold'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {flt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  {liveEvents.length === 0 ? (
+                  {filteredTimelineEvents.length === 0 ? (
                     <div className="py-3 text-center text-xs text-slate-500">
-                      Belum ada kejadian penting di lapangan.
+                      Belum ada kejadian untuk filter ini.
                     </div>
                   ) : (
                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                      {liveEvents.map((ev, idx) => {
+                      {filteredTimelineEvents.map((ev, idx) => {
                         const evPlayer = ev.playerId
                           ? homeClub.players.find((p) => p.id === ev.playerId) ||
                             awayClub.players.find((p) => p.id === ev.playerId) ||
@@ -11200,6 +11618,141 @@ export function MatchPitch2D({
                   )}
                 </div>
               </>
+            )}
+
+            {/* TAB: TACTICAL ASSISTANT ADVICE & STAMINA MONITOR */}
+            {sideTab === 'ASSISTANT' && (
+              <div data-testid="assistant-advice-panel" className="space-y-3">
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-emerald-400">
+                      Briefing Asisten Pelatih
+                    </span>
+                    <span className="font-mono text-slate-400 tabular-nums">
+                      {userClub.shortName} · Menit {matchMinute}&apos;
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Lawan ({npcClub.manager2015}) memakai gaya{' '}
+                    <span className="text-amber-300 font-semibold">
+                      {npcTacticalPlan.mentalityLabel}
+                    </span>{' '}
+                    dengan{' '}
+                    <span className="text-sky-300 font-semibold">
+                      {npcTacticalPlan.pressingLabel}
+                    </span>
+                    . Klik saran di bawah untuk langsung mengubah instruksi tim di lapangan.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  {assistantAdvice.map((item) => (
+                    <div
+                      key={item.id}
+                      data-testid={`advice-card-${item.id.toLowerCase()}`}
+                      className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                        <span
+                          className={
+                            item.priority === 'HIGH'
+                              ? 'text-amber-300 font-bold'
+                              : item.priority === 'MEDIUM'
+                              ? 'text-sky-300 font-semibold'
+                              : 'text-emerald-300 font-semibold'
+                          }
+                        >
+                          Prioritas {item.priority === 'HIGH' ? 'Tinggi' : item.priority === 'MEDIUM' ? 'Sedang' : 'Taktis'} · {item.category}
+                        </span>
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-white">
+                          {item.title}
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed mt-0.5">
+                          {item.reason}
+                        </p>
+                      </div>
+                      {(item.tacticsPatch || item.openSubModal) && (
+                        <button
+                          type="button"
+                          data-testid={`btn-apply-advice-${item.id.toLowerCase()}`}
+                          onClick={() => handleApplyAssistantAdvice(item)}
+                          className="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          {item.actionLabel}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Starter Stamina Watch */}
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-200">
+                      Pantauan Stamina Starter
+                    </span>
+                    {!fixture.played && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setSelectedSubOutId(null);
+                          setSubModalOpen(true);
+                        }}
+                        className="text-emerald-400 hover:text-emerald-300 font-semibold cursor-pointer"
+                      >
+                        Atur Pergantian ({userIsHomeSide ? subCounts.home : subCounts.away}/5)
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {(userIsHomeSide ? liveLineups.home : liveLineups.away)
+                      .slice()
+                      .sort((a, b) => a.condition - b.condition)
+                      .slice(0, 4)
+                      .map((p) => {
+                        const cond = Math.round(p.condition);
+                        return (
+                          <div
+                            key={p.id}
+                            className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
+                          >
+                            <span className="font-sans text-slate-300 truncate">
+                              {p.name} ({p.position})
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="w-16 h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                                <div
+                                  className={`h-full ${
+                                    cond < 58
+                                      ? 'bg-rose-500'
+                                      : cond < 72
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-500'
+                                  }`}
+                                  style={{ width: `${Math.max(10, Math.min(100, cond))}%` }}
+                                />
+                              </div>
+                              <span
+                                className={
+                                  cond < 58
+                                    ? 'text-rose-400 font-bold'
+                                    : cond < 72
+                                    ? 'text-amber-300'
+                                    : 'text-emerald-400'
+                                }
+                              >
+                                {cond}%
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* TAB 2: OTHER TEAMS' MATCHES & FULL TEAM STATISTICS */}
@@ -12272,6 +12825,7 @@ export function MatchPitch2D({
             fixture={targetFix}
             homeClub={rhc}
             awayClub={rac}
+            enableOptional3D={optional3DEnabled}
             onClose={() => setReplayFixtureId(null)}
           />
         );

@@ -44,6 +44,7 @@ interface CompetitionsViewProps {
     stage: 'UCL_R16' | 'UCL_QF' | 'UCL_SF',
     seed?: number
   ) => void;
+  enableOptional3D?: boolean;
 }
 
 export function CompetitionsView({
@@ -57,6 +58,7 @@ export function CompetitionsView({
   canSimulateMore,
   onApplyUclGroupDraw,
   onApplyUclKnockoutDraw,
+  enableOptional3D = false,
 }: CompetitionsViewProps) {
   const userClub = clubs.find((c) => c.id === userClubId) || clubs[0];
   const [selectedLeague, setSelectedLeague] = useState<LeagueId>(
@@ -133,6 +135,7 @@ export function CompetitionsView({
             fixture={replayFixture}
             homeClub={clubMap.get(replayFixture.homeClubId)!}
             awayClub={clubMap.get(replayFixture.awayClubId)!}
+            enableOptional3D={Boolean(enableOptional3D)}
             onClose={() => setReplayFixture(null)}
           />
         )}

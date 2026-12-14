@@ -3423,6 +3423,7 @@ export function WorldCupView({
             )}
             homeClub={intlClubMap.get(`nat-${replayIntlMatch.homeTeamId}`)!}
             awayClub={intlClubMap.get(`nat-${replayIntlMatch.awayTeamId}`)!}
+            enableOptional3D={Boolean(settings.enableOptional3D)}
             onClose={() => setReplayIntlMatch(null)}
           />
         )}
@@ -3702,11 +3703,13 @@ export function AllTimeRecordsAndBallonDorView({
   fixtures,
   archive,
   userClubId,
+  enableOptional3D = false,
 }: {
   clubs: Club[];
   fixtures: Fixture[];
   archive: CareerHistoryArchive;
   userClubId: string;
+  enableOptional3D?: boolean;
 }) {
   const [activeSubTab, setActiveSubTab] = useState<
     'WORLD_GOALS' | 'CLUB_GOALS' | 'BALLON_DOR' | 'COMPLETE_RECORDS'
@@ -4509,6 +4512,7 @@ export function AllTimeRecordsAndBallonDorView({
           fixture={replayRecordFixture.fixture}
           homeClub={replayRecordFixture.homeClub}
           awayClub={replayRecordFixture.awayClub}
+          enableOptional3D={Boolean(enableOptional3D)}
           onClose={() => setReplayRecordFixture(null)}
         />
       )}

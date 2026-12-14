@@ -19,6 +19,7 @@ interface DomesticCupViewProps {
   clubs: Club[];
   userClubId: string;
   currentSeasonWeek: number;
+  enableOptional3D?: boolean;
 }
 
 export function DomesticCupView({
@@ -26,6 +27,7 @@ export function DomesticCupView({
   clubs,
   userClubId,
   currentSeasonWeek,
+  enableOptional3D = false,
 }: DomesticCupViewProps) {
   const userClub = useMemo(
     () => clubs.find((c) => c.id === userClubId) || clubs[0],
@@ -698,6 +700,7 @@ export function DomesticCupView({
             fixture={cupMatchToFixture(replayCupMatch, activeCup)}
             homeClub={clubMap.get(replayCupMatch.homeClubId)!}
             awayClub={clubMap.get(replayCupMatch.awayClubId)!}
+            enableOptional3D={Boolean(enableOptional3D)}
             onClose={() => setReplayCupMatch(null)}
           />
         )}
